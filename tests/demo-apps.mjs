@@ -2,7 +2,12 @@
 export function demoApps() {
   const items = [
     ['claude', 'Claude Code', 'cli', '2.1.0'],
-    ['codex', 'Codex CLI', 'cli', ''],
+    ['codex', 'Codex', 'cli', '0.166.0'],
+    ['opencode', 'OpenCode', 'cli', '1.19.6'],
+    ['gemini', 'Gemini CLI', 'cli', ''],
+    ['qwen', 'Qwen Code', 'cli', ''],
+    ['copilot', 'GitHub Copilot CLI', 'cli', ''],
+    ['amp', 'Amp', 'cli', ''],
     ['codex-desktop', 'Codex 桌面端', 'desktop', '26.12.1'],
     ['doubao', '豆包电脑版', 'desktop', ''],
     ['cc-switch', 'CC Switch', 'desktop', '3.14.1'],

@@ -18,7 +18,7 @@ function clean(value) {
 export function readFlags(raw) {
   try {
     const entries = JSON.parse(raw)
-    return Object.fromEntries(Object.entries(entries).filter(([key]) => /^(codex|claude):[A-Za-z0-9_-]{1,150}$/.test(key))
+    return Object.fromEntries(Object.entries(entries).filter(([key]) => /^(codex|claude|opencode):[A-Za-z0-9_-]{1,150}$/.test(key))
       .map(([key, value]) => [key, clean(value)]))
   } catch { return {} }
 }

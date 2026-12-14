@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowUpCircle, Check, ChevronDown, Download, ExternalLink, FolderOpen, LayoutGrid, PanelsTopLeft, RefreshCw, Settings2, X } from 'lucide-react'
+import { AgentCatalog } from './agent-catalog.jsx'
 import { Brand } from './brand.jsx'
 import { DesktopMark } from './desktop-panel.jsx'
 import { Library } from './app-canvas.jsx'
@@ -21,7 +22,7 @@ function Mark({ item }) {
   return <DesktopMark id={item.id} size={32}/>
 }
 
-function SoftwareRow({ item, workspace, busy, expanded, toggle }) {
+function SoftwareRow({ item, workspace, busy, expanded, toggle, customActions }) {
   const { apps, ctx } = workspace
   const [location, setLocation] = useState('')
   const [error, setError] = useState('')
@@ -54,7 +55,13 @@ function SoftwareRow({ item, workspace, busy, expanded, toggle }) {
           onClick={() => { apps.hide(); workspace.manageProviders(id) }}><Settings2 size={15}/></button>}
         {installed && !cli && <button type="button" disabled={busy} title={'在 DSH 中嵌入 ' + name}
           onClick={() => { apps.hide(); workspace.showDesktop(id) }}><PanelsTopLeft size={14}/>嵌入</button>}
-        {installed && cli && <button type="button" disabled={busy} onClick={() => { apps.hide(); workspace.showLauncher() }}>进入</button>}
+        {customActions}
+        {installed && cli && <button type="button" disabled={busy} onClick={() => {
+          apps.hide()
+          const cwd = workspace.snapshot().cwd
+          if (cwd) workspace.startInProject(id, cwd)
+          else workspace.showProvider(id)
+        }}>{workspace.snapshot().cwd ? '启动' : '选择项目'}</button>}
         {installed && item.canUpdate && (update || !latest || !version) && <button className={update ? 'ah-app-primary' : ''} type="button" disabled={busy}
           title={update ? '更新到 ' + latest : '使用 ' + source + ' 尝试更新'} onClick={() => command('update')}><ArrowUpCircle size={14}/>更新</button>}
         {!installed && item.canInstall && <button className="ah-app-primary" type="button" disabled={busy}
@@ -80,7 +87,7 @@ function SoftwareRow({ item, workspace, busy, expanded, toggle }) {
       {error && <div role="alert">{error}</div>}
       {item.officialUrl && <a href={item.officialUrl} target="_blank" rel="noreferrer">官方页面 <ExternalLink size={12}/></a>}
     </div>}
-    {!expanded && canChoose && <button type="button" className="ah-app-location" onClick={toggle}>
+    {!expanded && !cli && canChoose && <button type="button" className="ah-app-location" onClick={toggle}>
       <FolderOpen size={13}/><span className="ah-cut">{location || '自定义安装目录'}</span></button>}
     {!expanded && reason && (!installed || update || /失败|未找到/.test(reason)) && <div className="ah-app-note">{reason}</div>}
   </div>
@@ -91,10 +98,12 @@ function CenterDialog({ workspace, state }) {
   const dialog = useRef(null)
   const [expanded, setExpanded] = useState(state.focus)
   const { job, loading, checking, items, error, auto, autoUpdate, checkedAt, pending } = state
+  const catalog = state.page === 'agents'
+  const listed = items.filter(item => (item.kind === 'cli') === catalog)
   const running = job?.status === 'running'
   const busy = running || pending || loading || checking
-  const count = items.filter(i => i.installed).length
-  const updates = items.filter(hasUpdate).length
+  const count = listed.filter(i => i.installed).length
+  const updates = listed.filter(hasUpdate).length
   useLayoutEffect(() => {
     const el = dialog.current
     el.showModal()
@@ -103,42 +112,39 @@ function CenterDialog({ workspace, state }) {
   return <dialog ref={dialog} className="ah-app-center" aria-labelledby="ah-app-center-title" onCancel={apps.hide}>
     <header>
       <LayoutGrid size={19}/><strong id="ah-app-center-title">应用中心</strong>
-      {state.page === 'manage' && <button type="button" title="重新检测本机" aria-label="重新检测本机" disabled={busy} onClick={() => apps.load()}>
+      {state.page !== 'library' && <button type="button" title="重新检测本机" aria-label="重新检测本机" disabled={busy} onClick={() => { void workspace.refresh(true); void apps.load() }}>
         <RefreshCw size={16} className={loading ? 'ah-rotating' : ''}/></button>
       }
       <button type="button" title="关闭" aria-label="关闭应用中心" onClick={apps.hide}><X size={18}/></button>
     </header>
     <div className="ah-library-nav" role="group" aria-label="应用中心页面">
       <button aria-pressed={state.page === 'library'} onClick={() => apps.page('library')}><LayoutGrid size={14}/>本机应用</button>
-      <button aria-pressed={state.page === 'manage'} onClick={() => apps.page('manage')}><Download size={14}/>安装更新{running && ' · 进行中'}</button>
+      <button aria-pressed={catalog} onClick={() => apps.agents()}><PanelsTopLeft size={14}/>智能体</button>
+      <button aria-pressed={state.page === 'manage'} onClick={() => apps.page('manage')}><Download size={14}/>桌面更新{running && ' · 进行中'}</button>
     </div>
     {state.page === 'library' ? <Library workspace={workspace}/> : <>
     <div className="ah-app-summary">
-      <span>{loading ? '正在检测本机…' : items.length ? '已安装 ' + count + ' / ' + items.length : '本机应用'}
+      <span>{loading ? '正在检测本机…' : listed.length ? '已安装 ' + count + ' / ' + listed.length : '本机应用'}
         {updates > 0 && ' · ' + updates + ' 项可更新'}</span>
       <button type="button" className="ah-app-check" disabled={busy} onClick={() => apps.load(true)}>
         <RefreshCw size={13} className={checking ? 'ah-rotating' : ''}/>{checking ? '检查中…' : '检查更新'}</button>
     </div>
     {error && <div className="ah-app-feedback" role="alert">{error}</div>}
-    {job && <div className="ah-app-feedback" data-result={job.status} role={job.status === 'error' ? 'alert' : 'status'}>
+    {job && (job.status !== 'success' || listed.some(item => item.id === job.id)) && <div className="ah-app-feedback" data-result={job.status} role={job.status === 'error' ? 'alert' : 'status'}>
       {job.status === 'success' && <Check size={15}/>}
       <span>{items.find(item => item.id === job.id)?.name} · {job.message || labels[job.status]}</span>
       {running && <button type="button" disabled={pending} onClick={() => apps.invoke('cancel')}>取消</button>}
       {running && <progress max="100" value={Number.isFinite(job.progress) ? job.progress : undefined}/>}
     </div>}
+    {catalog ? <AgentCatalog workspace={workspace} items={listed} busy={busy} Row={SoftwareRow}/> :
     <div className="ah-app-scroll">
-      {['cli','desktop'].map(kind => {
-        const rows = items.filter(i => i.kind === kind)
-        return rows.length > 0 && <section key={kind}><h3>{kind === 'cli' ? '命令行智能体' : '桌面应用'}</h3>
-          {rows.map(item => <SoftwareRow key={item.id} item={item} busy={busy} workspace={workspace}
-            expanded={expanded === item.id} toggle={() => setExpanded(expanded === item.id ? '' : item.id)}/>)}
-        </section>
-      })}
+      {listed.map(item => <SoftwareRow key={item.id} item={item} busy={busy} workspace={workspace}
+        expanded={expanded === item.id} toggle={() => setExpanded(expanded === item.id ? '' : item.id)}/>)}
       {!items.length && !busy && <button type="button" onClick={() => apps.load()}>重新检测</button>}
-    </div>
+    </div>}
     <footer>
       <label><input type="checkbox" checked={auto} onChange={e => apps.auto(e.target.checked)}/>每 6 小时检查更新</label>
-      <label><input type="checkbox" checked={autoUpdate} onChange={e => apps.autoUpdate(e.target.checked)}/>自动更新</label>
+      {catalog && <label><input type="checkbox" checked={autoUpdate} onChange={e => apps.autoUpdate(e.target.checked)}/>自动更新 CLI</label>}
       {checkedAt > 0 && <span>上次检查 {new Date(checkedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>}
     </footer>
     </>}

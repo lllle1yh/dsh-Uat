@@ -90,7 +90,7 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
       <span>{label}</span>
       <button type="button" title="刷新智能体会话" aria-label="刷新智能体会话" disabled={state.busy}
         onClick={() => workspace.refresh(true)}><RefreshCw size={12}/></button>
-      {id && (agent ? [agent] : (state.agentList?.length ? state.agentList.map(item => item.id) : ['claude', 'codex'])).map(a => <button type="button" key={a}
+      {id && (agent ? [agent] : (state.agentList?.length ? state.agentList.filter(item => item.available).map(item => item.id) : ['claude', 'codex'])).map(a => <button type="button" key={a}
         aria-label={'新建 ' + labels[a] + ' 会话'} title={'新建 ' + labels[a] + ' 会话'}
         disabled={state.agents[a] === false} onClick={() => canOpen() && workspace.startInProject(a, project.path)}>
         {!agent && <Brand agent={a} size={15}/>}<Plus size={14}/>

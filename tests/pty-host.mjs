@@ -74,6 +74,7 @@ export async function startPtyHost({ onRequest, fixtures = {}, port = 0 } = {}) 
   const pty = findPty()
   const active = new Set()
   let demoProviders = []
+  let demoAgents = []
   const software = demoApps()
   const samples = ['Obsidian', 'Calculator', 'Paint', 'Notepad', 'Code', '飞书'].map((name,i) => ({
     id:'app:' + String(i + 1).repeat(64), name, available:true, path:'C:\\Demo\\' + name + '.exe', source:'开始菜单',
@@ -112,7 +113,22 @@ export async function startPtyHost({ onRequest, fixtures = {}, port = 0 } = {}) 
         chunks.push(chunk)
       }
       const { method, args = {} } = JSON.parse(Buffer.concat(chunks).toString())
-      if (method === 'agents') return reply({ ok: true, result: { agents: fixtures.agents ?? agents, providerApi: 1, softwareApi: 1, desktopApi: 3, libraryApi: 1, sessionFork: true } })
+      if (method === 'agents') {
+        const rows = software('softwareList', {}).items.filter(a => a.kind === 'cli').map(a => ({
+          id:a.id, label:a.name, command:a.id, available:a.installed, installable:true,
+          sessions:['codex','claude','opencode'].includes(a.id),
+        }))
+        return reply({ ok:true, result:{ agents:fixtures.agents ?? [...rows,...demoAgents], agentApi:1, agentEdit:true,
+          providerApi:1, softwareApi:1, desktopApi:3, libraryApi:1, sessionFork:true } })
+      }
+      if (method === 'saveAgent' || method === 'deleteAgent') {
+        const { id='custom-'+crypto.randomUUID().slice(0,8), label, command, args:tokens='', resume='' } = args
+        const row = { id, label, command, args:tokens.split(' ').filter(Boolean), resume:resume.split(' ').filter(Boolean),
+          custom:true, available:command==='node', sessions:false }
+        demoAgents = demoAgents.filter(item => item.id !== id)
+        if (method === 'saveAgent') demoAgents.push(row)
+        return reply({ ok:true, result:row })
+      }
       if (method === 'desktopIcons') return reply({ ok: true, result: fixtures.icons || {} })
       if (method === 'appLibrary') return reply({ ok:true, result:{items:fixtures.library || samples} })
       if (method === 'appIcons') return reply({ ok:true, result:{} })

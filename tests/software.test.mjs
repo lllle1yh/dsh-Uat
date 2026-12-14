@@ -72,6 +72,7 @@ test('npm installation preserves exact path arguments, validates result and save
   const manager = fixture(t, host, {
     run: async (cmd, args) => {
       assert.equal(cmd, npm[0])
+      if (args.includes('view')) return '"1.0.0"'
       assert.equal(args[args.indexOf('--prefix') + 1], location)
       assert.equal(args.at(-1), '@openai/codex@latest')
       host.codex = { prefix: location, version: '1.0.0' }
@@ -119,4 +120,34 @@ test('software manager aborts active tasks and closes once; missing managers off
   await manager.dispose()
   assert.equal(manager.status().status, 'cancelled')
   assert.throws(() => manager.start({ id: 'claude', action: 'install' }), /关闭/)
+})
+
+test('a fresh PC with only WinGet cannot install npm-only agents via an undefined package', async t => {
+  const manager = fixture(t, {winget})
+  const {items} = await manager.list()
+  const open = items.find(row => row.id === 'opencode')
+  assert.equal(open.canInstall,false)
+  assert.match(open.reason,/npm/)
+  assert.equal(items.find(row => row.id==='claude').canInstall,true)
+  manager.start({id:'opencode',action:'install'})
+  assert.equal((await settle(manager)).status,'error')
+})
+
+test('skip malformed registry replies and reuse a verified registry for installation', async t => {
+  const host = {npm}
+  let bad,chosen,download
+  const manager = fixture(t,host,{run:async (_,args)=>{
+    const registry = args.find(arg=>arg.startsWith('--registry='))
+    if (args.includes('view')) {
+      if (!bad) { bad=registry;return '<html>network login</html>' }
+      chosen=registry
+      return '"1.2.3"'
+    }
+    download=registry
+    host.opencode={prefix:args[args.indexOf('--prefix')+1],version:'1.2.3'}
+  },remember:async()=>{}})
+  manager.start({id:'opencode',action:'install'})
+  assert.equal((await settle(manager)).status,'success')
+  assert.notEqual(chosen,bad)
+  assert.equal(download,chosen)
 })

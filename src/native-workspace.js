@@ -40,8 +40,9 @@ export function nativeProjects(workspace, labels) {
       const cwd = directory(ctx, workspaceId)
       if (!cwd || keyOf(cwd) !== keyOf(path)) return []
       workspace.loadMenu()
-      const { filters, agents, history, choices, profiles, loadingProfiles, profileError } = workspace.snapshot()
-      const selected = filters.provider ? [filters.provider] : Object.keys(labels)
+      const { filters, agents, agentList, history, choices, profiles, loadingProfiles, profileError } = workspace.snapshot()
+      const selected = filters.provider ? [filters.provider] : agentList?.length
+        ? agentList.filter(item => item.available).map(item => item.id) : Object.keys(labels)
       return selected.map(agent => {
         const available = agents[agent] !== false
         const profile = profiles.find(item => item.agent === agent && item.id === choices[agent])
@@ -59,7 +60,7 @@ export function nativeProjects(workspace, labels) {
             { id: 'new', label: '新建会话', disabled: !available,
               run: run(() => workspace.startInProject(agent, cwd)) },
             { id: 'view', label: '查看本项目会话', run: run(() => workspace.showProject(agent, cwd)) },
-            { id: 'profile', label: '服务商 · ' + selectedLabel, children: [
+            ...(['claude', 'codex'].includes(agent) ? [{ id: 'profile', label: '服务商 · ' + selectedLabel, children: [
               { id: 'default', label: '使用原有登录', run: run(() => workspace.chooseProfile(agent, '')) },
               ...options.map(item => ({
                 id: item.id, label: item.name + (item.current ? ' · CC Switch 当前' : '') + (!item.available ? ' · 不支持直连' : ''),
@@ -68,7 +69,7 @@ export function nativeProjects(workspace, labels) {
               { id: 'manage', separatorBefore: true, label: '管理服务商…', run: run(() => workspace.manageProviders(agent)) },
               { id: 'refresh', label: loadingProfiles ? '加载中…' : profileError ? '读取失败，重试' : '刷新配置',
                 disabled: loadingProfiles, run: run(workspace.refreshProfiles) },
-            ] },
+            ] }] : []),
             ...recent.map((item, i) => ({
               id: 'recent-' + i, label: item.title, separatorBefore: i === 0, disabled: !available,
               run: run(() => workspace.startInProject(agent, item.cwd, item)),

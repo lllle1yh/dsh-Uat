@@ -19,6 +19,15 @@ export function Brand({ agent, size = 20 }) {
       </svg>
     </span>
   }
+  if (agent === 'opencode') return <span className="ah-brand" style={{width:size,height:size}} aria-hidden="true">
+    <svg width="72%" height="72%" viewBox="0 0 24 24">
+      <path fill="#252527" fillRule="evenodd" d="M3 2h18v20H3zM7 6v12h10V6z"/>
+      <path fill="#a3a3a6" d="M8 7h8v9H8z"/>
+    </svg>
+  </span>
+  if (agent === 'gemini') return <span className="ah-brand" style={{width:size,height:size}} aria-hidden="true">
+    <svg width="80%" height="80%" viewBox="0 0 24 24"><path fill="#4776f2" d="M12 0Q13 11 24 12 13 13 12 24 11 13 0 12 11 11 12 0"/></svg>
+  </span>
   const name = labels[agent] || agent || '?'
   const hue = [...String(agent || '?')].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360
   return <span className="ah-brand" aria-hidden="true" title={name}

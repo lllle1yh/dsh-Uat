@@ -39,6 +39,7 @@ export function createWorkspace(ctx) {
   const views = new Map()
   let originals = []
   const dirKey = agent => agent ? 'cwd:' + agent : 'cwd'
+  let refreshPending = false
   let load = 0, freshUntil = 0, menuLoadUntil = 0
   let state = {
     tabs: [], active: null, previous: previous(), cwd: read('cwd') || '',
@@ -191,7 +192,8 @@ export function createWorkspace(ctx) {
     }
   }
   async function refresh(force = false) {
-    if (state.busy || (!force && Date.now() < freshUntil)) return
+    if (state.busy) { refreshPending ||= force; return }
+    if (!force && Date.now() < freshUntil) return
     const generation = ++load
     patch({ busy: true, errors: [] })
     const errors = [], agents = { ...state.agents }, history = []
@@ -202,7 +204,7 @@ export function createWorkspace(ctx) {
       for (const agent of agentList) agents[agent.id] = agent.available
       updateLabels(agentList)
       if (generation === load) {
-        patch({ agents, agentList, sessionFork: result.sessionFork || false })
+        patch({ agents, agentList, agentApi: result.agentApi, agentEdit: result.agentEdit, sessionFork: result.sessionFork || false })
         void refreshProfiles(result)
       }
     } catch (error) {
@@ -231,6 +233,7 @@ export function createWorkspace(ctx) {
     }
     originals = history
     patch({ ...projectHistory(originals, state.sessionFlags), errors, busy: false, agents, agentList })
+    if (refreshPending) { refreshPending = false; await refresh(true) }
   }
   const apps = createAppCenter({
     request: api, read, save,
@@ -320,6 +323,8 @@ export function createWorkspace(ctx) {
     },
     async deleteAgent(id) {
       await api('deleteAgent', { id })
+      if (state.filters.provider === id) patch(changeView(''))
+      views.delete(id)
       freshUntil = 0
       await refresh(true)
     },

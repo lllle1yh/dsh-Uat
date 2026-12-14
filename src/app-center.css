@@ -60,3 +60,22 @@
   .ah-root .ah-app-control span { display:none }
   .ah-root .ah-app-control { padding:6px }
 }
+.ah-catalog-tools, .ah-catalog-tabs { display:flex; align-items:center; gap:8px; padding:12px 20px 0; flex-wrap:wrap }
+.ah-catalog-tabs { padding-top:8px; gap:2px }
+.ah-catalog-tools label { display:flex; align-items:center; flex:1; gap:8px; padding:7px 9px; border:1px solid var(--line); border-radius:6px; color:var(--muted); min-width:135px }
+.ah-catalog-tools input, .ah-agent-form input { min-width:0; width:100%; color:var(--ink); background:none; border:0; font:inherit }
+.ah-app-center .ah-catalog-primary { background:var(--ink); color:var(--bg); padding:8px 12px }
+.ah-app-center .ah-catalog-primary:hover:not(:disabled) { background:var(--ink); opacity:.88 }
+.ah-catalog-tabs button { color:var(--muted) }
+.ah-catalog-tabs button[aria-pressed=true] { background:var(--quiet); color:var(--ink); font-weight:600 }
+.ah-agent-form { display:grid; gap:14px; padding-block:14px 20px }
+.ah-agent-form label { display:grid; gap:5px; font-size:13px; min-width:0 }
+.ah-agent-form input { border:1px solid var(--line); padding:8px; border-radius:6px }
+.ah-agent-form button:first-child { justify-self:start; padding-left:0; color:var(--muted) }
+.ah-catalog-empty { padding:28px 0; text-align:center; color:var(--muted) }
+.ah-library-nav { flex-wrap:wrap }
+@container app (max-width:420px) {
+  .ah-catalog-tools,.ah-catalog-tabs { padding-inline:12px }
+  .ah-app-center .ah-library-nav button { padding-inline:5px }
+  .ah-app-actions { flex-wrap:wrap; max-width:100% }
+}

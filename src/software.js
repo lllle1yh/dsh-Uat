@@ -6,13 +6,21 @@ export { softwareCliDir } from './software-windows.js'
 
 const sourceArgs = app => ['--id', app.winget, '--exact', '--source', app.source || 'winget']
 
-// Try the registry the user's npm config points at, then the public registry
-// and the China mirror. The first one that completes wins, so a blocked or slow
-// registry does not stop an install on the others' networks.
-function registryList() {
-  const configured = process.env.npm_config_registry || process.env.NPM_CONFIG_REGISTRY || ''
-  return [...new Set([configured.replace(/\/+$/, '') + '/', 'https://registry.npmjs.org/', 'https://registry.npmmirror.com/'])]
-    .filter((value) => /^https?:\/\//.test(value))
+// Respect the user's npm configuration first. A working mirror is reused for
+// the download; no global npm or system proxy configuration is modified.
+function registryList(preferred) {
+  const configured = process.env.npm_config_registry || process.env.NPM_CONFIG_REGISTRY
+  const candidates = [preferred, configured, 'https://registry.npmjs.org/', 'https://registry.npmmirror.com/']
+  const urls = new Set()
+  for (const value of candidates) {
+    if (!value) continue
+    try {
+      const url = new URL(value)
+      if (url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash)
+        urls.add(url.href.replace(/\/+$/, '') + '/')
+    } catch { /* An unusable override must not prevent public registry fallback. */ }
+  }
+  return [...urls]
 }
 
 function isNewer(current, candidate) {
@@ -34,10 +42,11 @@ function capabilities(app, host, latest, warning = '') {
   const npm = !!(cli && host.npm && (!local || local.prefix))
   const missing = host.unsupported ? '仅支持 Windows' : !cli && host.desktopError
   const source = npm ? 'npm' : app.source === 'msstore' ? 'Microsoft Store' : 'WinGet'
-  const available = !missing && (npm || !!host.winget && !local?.prefix)
+  const available = !missing && (npm || !!app.winget && !!host.winget && !local?.prefix)
   const version = local?.version || null
   const updateAvailable = installed && isNewer(version, latest)
-  const reason = missing || (!available && (local?.prefix || (app.npm && !host.npm) ? '未找到 npm，请先安装 Node.js' : '未找到 WinGet，请使用官方下载页')) ||
+  const reason = missing || (!available && cli && !app.winget && installed && !local.prefix && '当前安装由外部工具管理，请使用原渠道更新') ||
+    (!available && (local?.prefix || (app.npm && !host.npm) ? '未找到 npm，请先安装 Node.js' : '未找到 WinGet，请使用官方下载页')) ||
     warning || (app.source === 'msstore' ? 'Microsoft Store 未公布版本时，请通过商店检查更新' : '')
   return {
     id: app.id, name: app.name, kind: cli ? 'cli' : 'desktop',
@@ -57,12 +66,14 @@ async function check(app, host, run, signal) {
   const args = npm
     ? [host.npm[1], 'view', app.npm + '@latest', 'version', '--json', '--fetch-retries=0']
     : ['show', ...sourceArgs(app), '--versions', '--disable-interactivity']
-  let data
+  let data, selected
   if (npm) {
     let last
     for (const registry of registryList()) {
       try {
-        data = await run(cmd, [...args, '--registry=' + registry], { signal, timeout: 14000 })
+        data = await run(cmd, [...args, '--registry=' + registry], { signal, timeout: 8000 })
+        if (!/^\d+(?:\.\d+){1,3}$/.test(JSON.parse(data))) throw Error('版本格式错误')
+        selected = registry
         last = null
         break
       } catch (error) {
@@ -76,7 +87,7 @@ async function check(app, host, run, signal) {
   }
   const latest = npm ? JSON.parse(data) : data.match(/^\s*(\d+(?:\.\d+){1,3})\s*$/m)?.[1]
   if (typeof latest !== 'string' || !/^\d+(?:\.\d+){1,3}$/.test(latest)) throw new Error('未获得版本信息')
-  return { latest }
+  return { latest, registry: selected }
 }
 
 export function createSoftwareManager({
@@ -139,17 +150,22 @@ export function createSoftwareManager({
     const prefix = npm ? host[app.id]?.prefix || custom || join(homedir(), '.dsh', 'agent-hangar', 'tools', app.id) : ''
     const command = npm ? host.npm[0] : host.winget
     const args = npm
-      ? [host.npm[1], 'install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', app.npm + '@latest']
+      ? [host.npm[1], 'install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', '--fetch-retries=1', '--fetch-timeout=60000', app.npm + '@latest']
       : [update ? 'upgrade' : 'install', ...sourceArgs(app), '--accept-source-agreements', '--accept-package-agreements',
           '--disable-interactivity', '--silent']
-    if (update && npm && !before.latest) {
-      const { latest } = await check(app, host, run, signal)
+    let preferred = versions.get(app.id)?.registry
+    if (npm && !preferred) {
+      task.message = '正在选择可用的软件源…'
+      const { latest, registry } = await check(app, host, run, signal)
+      preferred = registry
       signal.throwIfAborted()
-      if (!isNewer(before.version, latest)) throw new Error('当前版本不低于软件源版本')
+      if (update && !isNewer(before.version, latest)) throw new Error('当前版本不低于软件源版本')
     }
     if (npm) {
       let last
-      for (const registry of registryList()) {
+      for (const registry of registryList(preferred)) {
+        signal.throwIfAborted()
+        task.message = (update ? '正在更新 ' : '正在安装 ') + app.name + ' · ' + new URL(registry).hostname
         try {
           await run(command, [...args.slice(0, -1), '--registry=' + registry, args.at(-1)], {
             signal, timeout: 600000, progress: value => { task.progress = value },

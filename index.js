@@ -24,16 +24,17 @@
  */
 
 import { open, readdir, stat } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { listProfiles, profileOptions } from './src/cc-switch.js'
 import { providers, changeProvider, localOptions } from './src/providers.js'
 import { createDesktopHost } from './src/desktop-host.js'
 import { createAppLibrary } from './src/app-library.js'
 import { createSoftwareManager, softwareCliDir } from './src/software.js'
+import { searchDirs } from './src/software-windows.js'
 import { allAgents, resolveAgent, saveCustomAgent, deleteCustomAgent, agentTokens } from './src/agents.js'
 import { opencodeSessions, opencodeMessages } from './src/opencode.js'
 
@@ -110,20 +111,22 @@ function clip(text, limit) {
 
 function executableNames(cmd) {
   if (process.platform !== 'win32') return [cmd]
-  return [`${cmd}.exe`, `${cmd}.cmd`, `${cmd}.bat`, `${cmd}.ps1`, cmd]
+  if (/\.(exe|cmd|bat)$/i.test(cmd)) return [cmd]
+  return [`${cmd}.exe`, `${cmd}.cmd`, `${cmd}.bat`]
 }
 
 function findExecutable(cmd) {
-  if (/^(?:[A-Za-z]:[\\/]|[\\/])/.test(cmd) && existsSync(cmd)) return cmd
-  const pathValue = process.env.PATH ?? ''
-  const separator = process.platform === 'win32' ? ';' : ':'
-  const dirs = pathValue.split(separator).filter(Boolean)
+  const isFile = path => {
+    try { return statSync(path).isFile() } catch { return false }
+  }
+  if (/^(?:[A-Za-z]:[\\/]|[\\/])/.test(cmd)) return isFile(cmd) ? cmd : undefined
+  const dirs = searchDirs()
   const managed = softwareCliDir(cmd)
   if (managed) dirs.unshift(managed)
   for (const dir of dirs) {
     for (const name of executableNames(cmd)) {
       const candidate = join(dir, name)
-      if (existsSync(candidate)) return candidate
+      if (isFile(candidate)) return candidate
     }
   }
   return undefined
@@ -138,6 +141,8 @@ async function agentList() {
       available: Boolean(location),
       location: location ?? null,
       custom: Boolean(agent.custom),
+      command: agent.command,
+      ...(agent.custom && { args: agent.args, resume: agent.resume }),
       sessions: Boolean(agent.sessions),
       installable: Boolean(agent.npm),
       npm: agent.npm ?? null,
@@ -633,6 +638,10 @@ function terminalArgv(agent, options) {
   const tokens = agentTokens(agent, options)
   const cmd = tokens[0]
   const args = tokens.slice(1)
+  if (agent.custom && process.platform === 'win32' && /^[a-z]:[\\/]/i.test(cmd)) {
+    if (/\.exe$/i.test(cmd)) return tokens
+    return ['cmd.exe', '/d', '/c', basename(cmd), ...args]
+  }
   // npm commonly installs .cmd shims on Windows; /c propagates the CLI exit status.
   return process.platform === 'win32' ? ['cmd.exe', '/d', '/c', cmd, ...args] : [cmd, ...args]
 }
@@ -802,9 +811,10 @@ async function allocateTerminal(state, ctx, slot, spec) {
     : spec.profileId ? await profileOptions(agent, spec.profileId) : null
   if (profile) argv.push(...profile.args)
   if (state.closed) throw new Error('插件已关闭')
-  const managed = softwareCliDir(agentDef.id)
+  const location = agentDef.custom && findExecutable(agentDef.command)
+  const managed = location ? dirname(location) : softwareCliDir(agentDef.id)
   const handle = await ctx.subprocess.spawnTerminal({
-    ...(profile || managed ? { env: { ...profile?.env, NoDefaultCurrentDirectoryInExePath: '1',
+    ...(profile || managed || agentDef.custom ? { env: { ...profile?.env, NoDefaultCurrentDirectoryInExePath: '1',
       ...(managed && { PATH: managed + (process.platform === 'win32' ? ';' : ':') + (process.env.PATH || '') }),
     } } : {}),
     argv, cwd, rows, cols, terminalType: 'xterm-256color', graceMs: 3000,
@@ -1001,7 +1011,7 @@ async function dispatch(state, ctx, body, res) {
   const args = body?.args ?? {}
   switch (method) {
     case 'agents':
-      return { agents: await agentList(), providerApi: 1, softwareApi: 1, desktopApi: 3, libraryApi: 1, sessionFork: true, agentApi: 1 }
+      return { agents: await agentList(), providerApi: 1, softwareApi: 1, desktopApi: 3, libraryApi: 1, sessionFork: true, agentApi: 1, agentEdit: true }
     case 'saveAgent':
       return saveCustomAgent(args)
     case 'deleteAgent':

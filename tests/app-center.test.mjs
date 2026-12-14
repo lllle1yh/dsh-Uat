@@ -51,3 +51,27 @@ test('duplicate clicks cannot submit another install; closing does not cancel an
   await app.invoke('cancel')
   assert.equal(app.snapshot().job.status, 'cancelled')
 })
+
+test('automatic updates are opt-in, serial and stop on failure or cancellation', async t => {
+  for (const status of ['error','cancelled','success']) {
+    const started = []
+    const app = center(t, async (method,args) => {
+      if (method === 'agents') return {softwareApi:1}
+      if (method === 'softwareStatus') return null
+      if (method === 'softwareList') return {items:['one','two','desktop'].map(id => ({
+        id,kind:id==='desktop'?'desktop':'cli',installed:true,canUpdate:true,updateAvailable:true,
+      }))}
+      if (method === 'softwareStart') {
+        started.push(args.id)
+        if (started.length > 2) throw Error('retry loop')
+        return { id:args.id,action:'update',status }
+      }
+    })
+    await app.load(true)
+    assert.deepEqual(started,[])
+    app.autoUpdate(true)
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.deepEqual(started,status==='success'?['one','two']:['one'])
+    app.dispose()
+  }
+})

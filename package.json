@@ -11,6 +11,8 @@
   "homepage": "https://github.com/lllle1yh/dsh-A2Hub#readme",
   "scripts": {
     "build": "node build.mjs",
+    "prepack": "npm run build",
+    "verify:package": "node tests/portable.mjs",
     "preview": "node tests/preview.mjs",
     "test": "node --test tests/*.test.mjs"
   },
@@ -58,5 +60,6 @@
   },
   "dependencies": {
     "smol-toml": "1.9.1"
-  }
+  },
+  "bundleDependencies": ["smol-toml"]
 }

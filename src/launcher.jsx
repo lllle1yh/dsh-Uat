@@ -10,41 +10,6 @@ const fallbackAgents = [
   { id: 'codex', label: 'Codex', sessions: true, installable: true },
 ]
 
-function CustomAgentForm({ workspace }) {
-  const [form, setForm] = useState({ label: '', command: '', args: '', resume: '', homepage: '' })
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  async function submit(event) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await workspace.saveAgent(form)
-      setForm({ label: '', command: '', args: '', resume: '', homepage: '' })
-    } catch (cause) {
-      setError(cause?.message || String(cause))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const field = (key, label, placeholder) => <label>{label}
-    <input value={form[key]} placeholder={placeholder} disabled={busy}
-      onChange={event => setForm({ ...form, [key]: event.target.value })}/>
-  </label>
-  return <form className="ah-custom-form" onSubmit={submit}>
-    {field('label', '名称', '例如 My Agent')}
-    {field('command', '启动命令', '例如 my-agent（需在 PATH 中或完整路径）')}
-    {field('args', '启动参数（可选）', '空格分隔，例如 --model demo')}
-    {field('resume', '续聊参数（可选）', '用 {id} 占位，例如 --resume {id}')}
-    {field('homepage', '官网（可选）', 'https://…')}
-    <div className="ah-custom-actions">
-      <button className="ah-command ah-primary" type="submit" disabled={busy || !form.label.trim() || !form.command.trim()}>
-        {busy ? '添加中…' : '添加智能体'}
-      </button>
-      {error && <span role="alert">{error}</span>}
-    </div>
-  </form>
-}
 import { sessionTrigger } from './session-menu.jsx'
 
 export function Tool({ icon: Icon, label, className = '', ...props }) {
@@ -165,7 +130,7 @@ export function Launcher({ workspace, state, open, drawer }) {
   const search = useRef(null)
   const drag = useRef(null)
   const [drop, setDrop] = useState(null)
-  const [customOpen, setCustomOpen] = useState(false)
+  const available = agentList.filter(agent => agent.available !== false)
   const { order, expanded } = state.projects
   const groups = useMemo(() => recentGroups(history, { query, provider, cwd, local, named }, order),
     [history, query, provider, cwd, local, named, order])
@@ -251,8 +216,12 @@ export function Launcher({ workspace, state, open, drawer }) {
   }
   return <div className={'ah-launcher' + (drawer ? ' ah-drawer' : '')} onKeyDown={navigateResults}>
     <ProjectPicker key={provider} workspace={workspace} cwd={cwd}/>
+    <div className="ah-agent-heading"><strong>智能体</strong><span>{available.length}</span>
+      <button className="ah-link" type="button" onClick={() => workspace.apps.agents()}><Plus size={15}/>管理智能体</button>
+    </div>
+    {!available.length && <button className="ah-command" type="button" onClick={() => workspace.apps.agents()}>安装或添加智能体</button>}
     <div className="ah-launch-buttons">
-      {(provider ? [provider] : agentList.map(item => item.id)).map(agent => {
+      {(provider ? [provider] : available.map(item => item.id)).map(agent => {
         const meta = agentList.find(item => item.id === agent)
         const missing = agents[agent] === false || (meta && meta.available === false)
         const installable = meta?.installable !== false
@@ -260,25 +229,12 @@ export function Launcher({ workspace, state, open, drawer }) {
           <button className="ah-launch" disabled={(!cwd && !missing) || (missing && !installable)}
           onClick={() => missing ? installable && workspace.apps.show(agent) : open({ agent, cwd })}
           title={missing ? (installable ? '在应用中心安装 ' + (labels[agent] || agent) : '未找到命令：' + (labels[agent] || agent)) : !cwd ? '请先选择项目目录' : '新建 ' + (labels[agent] || agent) + ' 会话'}>
-          <Brand agent={agent} size={drawer ? 24 : 34}/><span>{labels[agent] || agent}</span>
+          <Brand agent={agent} size={drawer ? 24 : 34}/><span className="ah-cut">{labels[agent] || agent}</span>
           {missing ? <small>{installable ? '去安装' : '未安装'}</small> : <Plus size={17}/>}
           </button>
           {(agent === 'claude' || agent === 'codex') && <ProfilePicker agent={agent} workspace={workspace} state={state}/>}
         </div>
       })}
-    </div>
-    <div className="ah-custom">
-      <button type="button" className="ah-link" aria-expanded={customOpen} onClick={() => setCustomOpen(!customOpen)}>
-        {customOpen ? '收起自定义智能体' : '自定义智能体…'}
-      </button>
-      {customOpen && <>
-        <CustomAgentForm workspace={workspace}/>
-        {agentList.filter(item => item.custom).map(item =>
-          <div key={item.id} className="ah-custom-row">
-            <Brand agent={item.id} size={20}/><span className="ah-cut">{item.label}</span>
-            <button type="button" className="ah-link" onClick={() => workspace.deleteAgent(item.id).catch(() => {})}>移除</button>
-          </div>)}
-      </>}
     </div>
     {state.profileError && <div className="ah-profile-error" role="alert">{state.profileError}</div>}
     {!drawer && <Canvas workspace={workspace}/>}

@@ -91,8 +91,8 @@
 .ah-native-sessions:empty { display:none }
 .ah-native-list { padding:1px 6px 4px calc(20px + var(--dsh-workspace-indent, 0px)); min-width:0 }
 .ah-native-head { display:flex; align-items:center; gap:1px; font-size:11px; color:var(--muted) }
-.ah-native-head span:first-child { flex:1; padding-left:6px }
-.ah-native-head button { padding:4px }
+.ah-native-head span:first-child { flex:1; white-space:nowrap; padding-left:6px }
+.ah-native-head button { padding:3px }
 .ah-native-list .ah-native-item { width:100%; gap:7px; padding:6px; text-align:left; line-height:1.4 }
 .ah-native-item > span:last-of-type { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; flex:1 }
 .ah-native-item[aria-pressed=true] { color:var(--blue); background:var(--wash) }
@@ -202,12 +202,13 @@
   .ah-launcher { padding-inline:12px }
 }
 
-.ah-custom { margin:-14px 0 26px; display:grid; gap:8px }
-.ah-custom-form { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; border:1px solid var(--line); border-radius:8px; padding:12px 14px }
-.ah-custom-form label { display:grid; gap:4px; font-size:12px; color:var(--muted) }
-.ah-custom-form input { font:inherit; font-size:13px; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:7px 8px; min-width:0 }
-.ah-custom-actions { grid-column:1/-1; display:flex; gap:8px; align-items:center }
-.ah-custom-row { display:flex; gap:8px; align-items:center; font-size:13px }
-.ah-custom-row .ah-cut { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.ah-custom-form [role=alert] { color:var(--red); font-size:12px }
-@media (max-width:520px) { .ah-custom-form { grid-template-columns:1fr } }
+.ah-agent-heading { display:flex; align-items:center; gap:7px; margin:0 0 10px }
+.ah-agent-heading > span { color:var(--muted); font-size:12px }
+.ah-root .ah-agent-heading .ah-link { margin-left:auto; padding:5px 0; color:var(--blue) }
+.ah-native-head { flex-wrap:wrap }
+@container launch (min-width:720px) {
+  .ah-launch-buttons:has(.ah-start:nth-child(3)) { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .ah-launch-buttons:has(.ah-start:nth-child(3)) .ah-profile > span { display:none }
+}
+.ah-launcher:not(.ah-drawer) { container:launch / inline-size }
+.ah-launch > .ah-cut { min-width:0; overflow:hidden; text-overflow:ellipsis }

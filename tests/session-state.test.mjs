@@ -33,3 +33,9 @@ test('an independent fork cannot masquerade as the resumed source or duplicate a
   assert.equal(rows.archived[0].item, resumed)
   assert.deepEqual(readFlags('{"tab:fresh":{"title":"Temporary"}}'), {})
 })
+
+test('OpenCode pin and archive survive a storage round trip', () => {
+  const item = {agent:'opencode',id:'ses_demo',title:'demo'}
+  const flags = updateFlags({},sessionIdentity(item).key,{archived:true,pinned:true})
+  assert.equal(sessionRows([item],[],readFlags(JSON.stringify(flags))).archived[0].flags.pinned,true)
+})

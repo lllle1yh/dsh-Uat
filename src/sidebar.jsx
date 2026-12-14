@@ -1,6 +1,6 @@
 import React, { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, ChevronRight, Folders, PanelsTopLeft, SquareTerminal } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, Folders, PanelsTopLeft, SquareTerminal } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
 import { DesktopMark } from './desktop-panel.jsx'
 import { useIcons } from './app-canvas.jsx'
@@ -16,6 +16,9 @@ export function AgentNavigation({ workspace, size = 16, active }) {
   const trigger = useRef(null)
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
   const { menuOpen, filters } = state
+  useLayoutEffect(() => {
+    if (menuOpen) void workspace.refresh()
+  }, [menuOpen, workspace])
   const { pins } = useSyncExternalStore(workspace.apps.canvas.subscribe, workspace.apps.canvas.snapshot)
   useIcons(menuOpen && size <= 16 ? pins : [])
   const desktop = state.tabs.find(tab => tab.id === state.active)?.desktop
@@ -62,12 +65,13 @@ export function AgentNavigation({ workspace, size = 16, active }) {
             workspace.toggleMenu()
           }
         }}>
-        {['', ...(state.agentList?.length ? state.agentList.map(agent => agent.id) : ['claude', 'codex'])].map(provider =>
+        {['', ...(state.agentList?.length ? state.agentList.filter(agent => agent.available).map(agent => agent.id) : ['claude', 'codex'])].map(provider =>
           <button key={provider} type="button" aria-current={active && !desktop && filters.provider === provider ? 'page' : undefined}
             onClick={event => { event.stopPropagation(); workspace.showProvider(provider) }}>
             {provider ? <Brand agent={provider} size={19}/> : <Folders size={17}/>}
             {labels[provider] || '全部项目'}
           </button>)}
+        <button type="button" onClick={() => workspace.apps.agents()}><Plus size={17}/>管理智能体</button>
         {pins.length > 0 && <div className="ah-desktop-links" role="group" aria-label="桌面应用">
           {pins.map(({ id: appId, name }) =>
             <button key={appId} type="button" title={name} aria-current={active && desktop === appId ? 'page' : undefined}

@@ -1,99 +1,86 @@
 <div align="center">
-
-<img src="./icon.svg" width="82" alt="A2Hub">
-
-# A2Hub
-
-**App & Agent Hub for DeepSeek Harness**
-
-在同一个 DSH 工作区里，继续智能体会话、切换终端、使用本机应用。
-
-[![DSH Plugin](https://img.shields.io/badge/DSH-Plugin-10253b?style=flat-square)](./cordis.patch.yml)
-[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](./docs/desktop-embedding.md)
-[![Node.js 24](https://img.shields.io/badge/Node.js-24-417e38?style=flat-square&logo=nodedotjs&logoColor=white)](./package.json)
-[![React 19](https://img.shields.io/badge/React-19-20232a?style=flat-square&logo=react)](./src/client.src.js)
-[![npm](https://img.shields.io/badge/npm-ci-CB3837?style=flat-square&logo=npm&logoColor=white)](./package-lock.json)
-[![GitHub Issues](https://img.shields.io/badge/GitHub-Issues-24292f?style=flat-square&logo=github)](https://github.com/lllle1yh/dsh-A2Hub/issues)
-
-[快速开始](#快速开始) · [接入 DSH](#接入-dsh) · [智能体支持](#智能体支持) · [开发与贡献](#开发与贡献)
-
+  <img src="icon.svg" alt="A2Hub" width="84">
+  <h1>A2Hub</h1>
+  <p><b>一个项目，多个智能体，一处继续工作。</b></p>
+  <p>App &amp; Agent Hub for DeepSeek Harness</p>
+  <a href="./cordis.patch.yml"><img src="https://img.shields.io/badge/DSH-Plugin-111827?style=flat-square" alt="DSH Plugin"></a>
+  <a href="./docs/desktop-embedding.md"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square" alt="Windows x64"></a>
+  <a href="./package.json"><img src="https://img.shields.io/badge/Node.js-24-397546?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" alt="Node.js 24"></a>
+  <a href="./src/client.src.js"><img src="https://img.shields.io/badge/React-19-20232a?style=flat-square&amp;logo=react" alt="React 19"></a>
+  <a href="https://github.com/lllle1yh/dsh-A2Hub/issues"><img src="https://img.shields.io/badge/GitHub-Issues-24292f?style=flat-square&amp;logo=github" alt="GitHub Issues"></a>
 </div>
 
-比如你在 Workbench 项目里用 Codex 修了一个问题，又让 Claude Code 做了审查。下次展开这个项目，两条会话会排在一起。点击任意一条就回到原目录和原会话，另一条仍然可见。需要看飞书时，直接切到应用标签。
+打开 DSH 的工作区，选一个项目，Claude Code、Codex 和 OpenCode 的历史会话就排在一起。点一条继续聊，或右键分叉试另一种解法。切到其他终端或常用应用时，原来的标签还在。
 
-![A2Hub 的项目首页：左侧是工作区和常用应用，主区按项目列出 Claude Code 与 Codex 会话](./docs/workspace.png)
+[安装插件](#安装插件) · [管理智能体](#管理智能体) · [能力对照](#能力对照) · [开发与打包](#开发与打包)
 
-*截图来自本地演示环境，使用示例项目。可用入口由宿主和本机安装情况决定。*
+![项目首页：从同一工作区打开三种智能体会话](docs/workspace.png)
 
-## 快速开始
+## 安装插件
 
-开发环境使用 **Windows 10/11 x64、Node.js 24、npm 和 Git**。预览与完整测试需要可解析的 `node-pty`。如果全局安装的 DSH CLI 已提供它，直接使用即可。
+适用于 **Windows 10/11 x64**。需要 DSH 桌面端和自带 npm 的 Node.js 24。插件安装包已包含客户端和运行依赖，安装插件本身可以离线完成。下载新智能体或使用在线模型仍需网络。
+
+1. 启动一次 DSH 桌面端，让它创建 `desktop` 配置，然后完全退出 DSH。
+2. 解压维护者提供的 `A2Hub-Windows.zip`。在解压目录打开 PowerShell，运行：
+   ```powershell
+   node .\install.mjs
+   ```
+3. 重新打开 DSH，进入 **智能体 → 管理智能体**。已安装的命令出现在首页。第一次使用时，先选项目目录，再点要用的智能体。
+
+安装器读取当前用户的 `DSH_HOME`，未设置时使用 `~/.dsh`。它会在 `profiles/desktop` 中备份配置、保留原有插件，并注册 A2Hub。用新包重复运行即可升级。若发现同名开发链接，安装器会停止，避免覆盖源码。
+
+只有源码？按下方[开发与打包](#开发与打包)生成安装包。GitHub 的源码 ZIP 不含构建产物。
+
+## 管理智能体
+
+| 想做什么 | 在哪里操作 |
+| --- | --- |
+| 检测已有命令 | 打开「管理智能体」，点右上角刷新。搜索名称或命令，展开条目查看路径 |
+| 安装新 CLI | 在「可安装」里点「安装」。支持 npm 时，展开箭头可先选择安装目录 |
+| 加入自己的工具 | 点「＋ 自定义」，分别填名称、命令或绝对路径，以及可选的启动参数。保存后可编辑、移除 |
+| 切换模型服务 | Claude Code、Codex 的「管理服务商」支持沿用原登录、独立配置或读取 CC Switch。修改只影响新进程 |
+| 检查更新 | 点「检查更新」，或保留默认的每 6 小时检查。勾选「自动更新 CLI」后才会自动升级 |
+| 加入桌面应用 | 「应用中心 → 本机应用」搜索或手动导入。固定到画布后，可从侧栏、首页和右栏打开 |
+
+![智能体管理窗口：查看本机版本、安装热门 CLI、管理更新](docs/agents.png)
+
+两张截图均来自示例环境。热门列表是随版本维护的内置目录，不依赖在线排行榜。
+
+**命令示例**：名称填 `My Agent`，命令填 `my-agent` 或本机程序的完整路径，参数填 `--model demo`。命令路径可以包含空格，参数按空格分隔。不要把密钥写在参数里。自定义配置保存在当前用户目录；移除条目不会卸载程序。
+
+**网络和升级**：npm 优先尝试环境变量指定的 HTTPS 源，再尝试官方源和 npmmirror。查询或下载失败时切换可用源，不改全局配置。缺少安装工具时会显示原因和可用的官网入口。已安装、有明确新版本且支持更新的 CLI 才会进入自动队列；取消或失败会停止该轮更新。桌面应用和自定义命令不自动升级。
+
+## 能力对照
+
+| 智能体 | 项目终端 | 历史会话 | 续聊 / 分叉 |
+| --- | --- | --- | --- |
+| Claude Code、Codex CLI | 支持 | 本机 JSONL | 原生会话 ID |
+| OpenCode | 支持 | 只读 SQLite | `--session` / `--fork` |
+| Gemini CLI、Qwen Code、GitHub Copilot CLI、Amp | 支持启动 | 未接入 | 使用各自的 CLI |
+| 自定义命令 | 需本机可执行 | 未接入 | 可配置带 `{id}` 的续聊参数模板，无自动历史和分叉 |
+
+智能体自己管理登录、模型、工具和审批。能发现命令不代表已登录。OpenCode 默认读取 `~/.local/share/opencode/opencode.db`，设置了 `XDG_DATA_HOME` 时以它为准。点击会话不会改变上方的智能体筛选。
+
+**桌面应用**：Codex 桌面端与 Codex CLI 是不同安装项。已运行的窗口需选择「移入 DSH」；有多个候选时按标题和尺寸选择。标签 × 请求正常关闭，应用可以自行收进托盘；「独立使用」才移回桌面。停靠需要 Windows .NET Framework 4.x 的 x64 C# 编译器，兼容性取决于目标应用、权限和 DPI。
+
+## 开发与打包
 
 ```powershell
 git clone https://github.com/lllle1yh/dsh-A2Hub.git
 cd dsh-A2Hub
 npm ci
-npm run build
-npm run preview
+npm run verify:package
 ```
 
-打开终端打印的本地地址，在末尾加 `/?sidebar` 查看示例工作区，或加 `/?sidebar&right&dark` 查看右栏和暗色界面。选择示例会话后，输入 `size` 查看终端尺寸，输入 `exit` 结束。按 Ctrl+C 停止预览。
+最后一条命令构建客户端，离线安装打包结果，在临时配置里检查重复注册、命令发现和启动。成功后可分发 `output/packages/A2Hub-Windows.zip`。内部包名仍为 `@local/dsh-agent-hangar`，以兼容原配置。
 
-预览使用真实的本地回显终端，但不会调用模型、安装软件或嵌入桌面窗口。若提示找不到 `node-pty`，可在仓库目录执行 `npm install --no-save --package-lock=false node-pty@1.2.0-beta.15`，然后重试。
-
-## 接入 DSH
-
-1. 安装并启动一次 DSH 桌面端，确认已创建 `desktop` 配置。完成上面的构建，确认插件目录中有 `client.js`。
-2. 退出 DSH，备份 `%USERPROFILE%\.dsh\profiles\desktop\package.json`。如果设置过 `DSH_HOME`，从该目录找 `profiles\desktop`。
-3. 把下方示例中的两项**合并**到现有文件。将路径替换为仓库绝对路径，保留原来的依赖和所有 bundle，只追加一次插件名称。
-4. 在配置目录按原来的包管理方式安装依赖（使用 pnpm 的配置可运行 `pnpm install`），然后重新打开 DSH。在左侧找到「智能体」，选择项目并启动已安装的 CLI。
-
-```json
-{
-  "dependencies": {
-    "@local/dsh-agent-hangar": "link:D:/Projects/dsh-A2Hub"
-  },
-  "dsh": {
-    "profile": {
-      "bundles": ["@local/dsh-agent-hangar"]
-    }
-  }
-}
-```
-
-`@local/dsh-agent-hangar` 是插件现有的内部包名。保留它可以继续使用原有的配置和画布。卸载时，退出 DSH，移除刚添加的两项，重新安装该配置的依赖即可。无需删除 CLI 的历史文件。
-
-## 智能体支持
-
-| 入口 | 在项目中启动 | 本地历史、续聊和分叉 | 插件内服务商 |
-| --- | --- | --- | --- |
-| Claude Code、Codex CLI | 支持 | 支持，使用原生会话 ID | 原有登录、本地配置或兼容的 CC Switch 配置 |
-| OpenCode | 支持 | 已实现 SQLite 读取和命令模板，测试使用样例库 | 沿用 CLI |
-| Gemini CLI、Qwen Code、GitHub Copilot CLI、Amp | 提供启动入口 | 未接入历史读取 | 沿用 CLI |
-| 自定义智能体 | 配置命令和参数 | 可配置续聊参数，未接入历史扫描 | 沿用 CLI |
-
-启动入口不代表已安装或已登录。各 CLI 自己执行任务、处理权限和保存原生会话。Codex CLI 和 Codex 桌面端是两个安装项。
-
-- **切换与整理**：从「智能体 → 全部项目」看合并列表。右键会话可置顶、改名、标未读、分叉、复制 ID 或归档。改名和归档只改变 A2Hub 的本地显示。
-- **配置服务商**：不装 CC Switch 也能用。选择「使用原有登录」，或在「管理服务商」添加配置。切换配置只影响之后启动的进程。Windows 上的本地密钥使用当前用户的系统保护机制保存。
-- **应用中心**：「本机应用」可扫描、搜索或手动导入程序；添加到画布后，左栏、首页和右栏共享同一份顺序。「安装更新」只管理内置目录中的软件。
-- **更新策略**：当前源码默认开启「每 6 小时检查更新」和「自动更新」。后者会在检查后逐个升级已安装且有明确新版本的 CLI。只需要提示时请关闭「自动更新」。桌面应用需手动发起更新。
-
-## 桌面应用
-
-在 Windows 版 DSH 中，A2Hub 使用原生子窗口承载应用。已有独立窗口时，点「移入 DSH」；有多个候选时，按标题和尺寸选择。切换标签只隐藏窗口。点 **×** 请求应用正常关闭，应用可以收进托盘或要求确认；点 **独立使用** 则把它移回桌面。
-
-桌面助手使用系统 .NET Framework 4.x 的 x64 C# 编译器。应用被扫描到不代表它允许停靠。自绘窗口、不同 DPI 模式、登录弹窗、输入法和文件拖放需要按应用实测。浏览器预览无法验证这些行为。
-
-## 开发与贡献
-
-| 目的 | 命令 |
+| 命令 | 用途 |
 | --- | --- |
-| 完整测试 | `npm test` |
-| 仅测试 Windows 窗口和焦点 | `node --test tests/desktop.test.mjs` |
-| 在不覆盖活动客户端的情况下预览 | `node build.mjs --preview`，然后 `node tests/preview.mjs --isolated` |
-| 构建 DSH 客户端 | `npm run build`，生成的 `client.js` 不提交 |
+| `npm test` | 运行完整回归，包括 PTY、服务商和 Windows 原生窗口 |
+| `npm run build` | 生成 DSH 加载的 `client.js` |
+| `node build.mjs --preview` 然后 `node tests/preview.mjs --isolated` | 不覆盖正在加载的客户端。访问输出地址并追加 `/?sidebar&right` |
+| `npm run preview` | 预览最近一次正式构建。安装操作为模拟，终端只回显输入 |
 
-提交问题时请附上 DSH 与目标 CLI 或应用版本、复现操作和实际结果。截图请遮挡聊天、密钥和个人目录。提交说明使用中文，写清用户能观察到的变化和验证结果。
+完整测试和预览还需要 `node-pty`。若没有全局 DSH CLI 提供该模块，可在开发目录运行 `npm install --no-save --package-lock=false node-pty@1.2.0-beta.15`。终端预览不能代替真实模型、输入法或原生窗口验收。
 
-[使用指南](docs/DETAIL.md) · [会话菜单](docs/session-menu.md) · [Windows 嵌入](docs/desktop-embedding.md) · [开发约定](AGENTS.md) · [Claude Code 指南](CLAUDE.md)
+[使用指南](docs/DETAIL.md) · [会话菜单](docs/session-menu.md) · [桌面停靠](docs/desktop-embedding.md) · [开发约定](AGENTS.md) · [Claude Code 指南](CLAUDE.md)

@@ -1,3 +1,4 @@
+import { builtinAgents } from './agents.js'
 import { spawn, execFile } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -6,15 +7,9 @@ import { delimiter, dirname, isAbsolute, join, win32 } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 export const software = [
-  { id: 'claude', name: 'Claude Code CLI', npm: '@anthropic-ai/claude-code', winget: 'Anthropic.ClaudeCode',
-    officialUrl: 'https://code.claude.com/docs/zh-CN/setup' },
-  { id: 'codex', name: 'Codex CLI', npm: '@openai/codex', winget: 'OpenAI.Codex',
-    officialUrl: 'https://github.com/openai/codex' },
-  { id: 'opencode', name: 'OpenCode', npm: 'opencode-ai', officialUrl: 'https://opencode.ai' },
-  { id: 'gemini', name: 'Gemini CLI', npm: '@google/gemini-cli', officialUrl: 'https://github.com/google-gemini/gemini-cli' },
-  { id: 'qwen', name: 'Qwen Code', npm: '@qwen-code/qwen-code', officialUrl: 'https://github.com/QwenLM/qwen-code' },
-  { id: 'copilot', name: 'GitHub Copilot CLI', npm: '@github/copilot', officialUrl: 'https://github.com/github/copilot-cli' },
-  { id: 'amp', name: 'Amp', npm: '@sourcegraph/amp', officialUrl: 'https://ampcode.com' },
+  ...builtinAgents.map(({ id, label, command, npm, winget, homepage }) => ({
+    id, name: label, command, npm, winget, officialUrl: homepage,
+  })),
   { id: 'codex-desktop', name: 'Codex 桌面端', winget: '9PLM9XGG6VKS', source: 'msstore',
     officialUrl: 'https://apps.microsoft.com/detail/9plm9xgg6vks' },
   { id: 'doubao', name: '豆包电脑版', winget: 'ByteDance.Doubao', officialUrl: 'https://www.doubao.com/download' },
@@ -80,20 +75,33 @@ export async function rememberCli(app, dir) {
 }
 
 function npmRunner() {
-  for (const dir of paths()) {
-    const node = join(dir, 'node.exe')
+  const dirs = searchDirs()
+  const node = dirs.map(dir => join(dir,'node.exe')).find(file)
+  if (!node) return null
+  for (const dir of dirs) {
     const npm = join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
     if (file(node) && file(npm)) return [node, npm]
   }
   return null
 }
 
+export function searchDirs() {
+  const local = process.env.LOCALAPPDATA
+  const roaming = process.env.APPDATA
+  const prefix = process.env.npm_config_prefix || process.env.NPM_CONFIG_PREFIX
+  const dirs = [...paths(), prefix, roaming && join(roaming, 'npm'),
+    join(homedir(), '.local', 'bin'), join(homedir(), '.opencode', 'bin'),
+    join(homedir(), '.bun', 'bin'), join(homedir(), 'scoop', 'shims'),
+    local && join(local, 'Microsoft', 'WinGet', 'Links'), local && join(local,'pnpm'),
+    process.env.ProgramFiles && join(process.env.ProgramFiles, 'nodejs')]
+  return [...new Set(dirs.filter(d => d && isAbsolute(d)))]
+}
+
 function detectCli(app, preferred = managedDirectory(app.id)) {
-  const links = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Microsoft', 'WinGet', 'Links')
-  const dirs = [preferred, ...paths(), join(homedir(), '.local', 'bin'), links].filter(Boolean)
+  const dirs = [preferred, ...searchDirs()].filter(Boolean)
   for (const dir of dirs) {
     for (const ext of ['.exe', '.cmd', '.bat']) {
-      const path = join(dir, app.id + ext)
+      const path = join(dir, (app.command || app.id) + ext)
       if (!file(path)) continue
       const version = ext === '.cmd' ? npmVersion(dir, app) : null
       return { path, version: version || null, prefix: version ? dir : null }
@@ -208,15 +216,15 @@ export async function inventory(signal, preferred = {}) {
     signal?.throwIfAborted()
     result.desktopError = '无法读取 Windows 已安装应用，请重试'
   }
-  for (const app of software.filter(a => a.npm)) {
+  await Promise.all(software.filter(a => a.npm).map(async app => {
     const cli = detectCli(app, preferred[app.id])
-    if (!cli) continue
+    if (!cli) return
     if (!cli.version && cli.path.toLowerCase().endsWith('.exe')) {
       const output = await runProcess(cli.path, ['--version'], { signal, timeout: 4000 }).catch(() => '')
       cli.version = output.match(/\b\d+\.\d+\.\d+\b/)?.[0] || null
     }
     result[app.id] = cli
-  }
+  }))
   signal?.throwIfAborted()
   return result
 }
