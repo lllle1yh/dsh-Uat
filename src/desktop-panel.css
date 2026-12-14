@@ -1,0 +1,18 @@
+.ah-submenu .ah-desktop-links { border-top:1px solid var(--line); margin-top:5px; padding-top:4px }
+.ah-desktop-links .ah-cut { flex:1; text-align:left }
+.ah-desktop-mark { display:inline-grid; place-items:center; width:19px; height:19px; background:#147b6d; color:white; border-radius:5px; flex:none }
+.ah-desktop-mark[data-app=doubao] { background:#4072da }
+.ah-native-icon { flex:none; object-fit:contain; display:block }
+.ah-root .ah-undock { color:var(--blue) }
+@container panel (max-width:480px) { .ah-root .ah-undock span { display:none } }
+.ah-tab i[data-state=attached] { background:#289b70 }
+.ah-tab i[data-state=hidden] { background:var(--muted) }
+.ah-desktop-panel { position:absolute; inset:0; display:grid; place-items:center; overflow:auto; background:var(--bg) }
+.ah-desktop-state { display:flex; align-items:center; flex-flow:column; gap:12px; max-width:min(100%,390px); color:var(--muted); padding:20px; text-align:center; overflow-wrap:anywhere }
+.ah-desktop-state strong { color:var(--ink); font-size:15px }
+.ah-desktop-state.ah-window-picker { width:100%; gap:6px; min-width:0 }
+.ah-window-picker strong { margin:6px 0 10px }
+.ah-root .ah-window-picker button { width:100%; padding:10px; gap:10px; color:var(--ink) }
+.ah-root .ah-window-picker button:hover { background:var(--hover) }
+.ah-window-picker small { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums }
+.ah-desktop-state > div { display:flex; gap:8px; flex-wrap:wrap; justify-content:center }

@@ -1,0 +1,78 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { syncBuiltinESMExports } from 'node:module'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtemp, rm, readFile } from 'node:fs/promises'
+import os from 'node:os'
+import { join } from 'node:path'
+import { changeProvider, localOptions } from '../src/providers.js'
+import { listProfiles, launchOptions } from '../src/cc-switch.js'
+
+async function isolated(t) {
+  const dir = await mkdtemp(join(os.tmpdir(), 'hangar-profile-'))
+  const mock = t.mock.method(os, 'homedir', () => dir)
+  syncBuiltinESMExports()
+  t.after(async () => {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+    await rm(dir, { recursive: true, force: true })
+  })
+  return dir
+}
+const base = { name: 'Demo', endpoint: 'https://example.invalid/v1', model: 'example-model', agent: 'codex' }
+
+test('provider validation rejects invalid routing fields before writes', async t => {
+  await isolated(t)
+  for (const [values, expected] of [
+    [{ auth: 'unknown', agent: 'claude' }, /鉴权方式/],
+    [{ sonnet: 'invalid alias', agent: 'claude' }, /模型/],
+    [{ effort: 'invalid' }, /推理强度/],
+    [{ endpoint: 'https://example.invalid/v1/responses' }, /根地址/],
+    [{ endpoint: 'http://example.invalid' }, /HTTPS/],
+    [{ apiKey: 'Bearer sample' }, /前缀/],
+  ]) await assert.rejects(changeProvider({ ...base, ...values }), expected)
+})
+
+test('native auth, alias models, and reasoning survive encrypted local round trips', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await isolated(t)
+  const claude = await changeProvider({ ...base, agent: 'claude', auth: 'api-key', sonnet: 's', haiku: 'h', opus: 'o', apiKey: 'sample-claude' })
+  assert.doesNotMatch(JSON.stringify(claude), /encrypted|sample-claude/)
+  const { env } = await localOptions('claude', claude.id)
+  assert.equal(env.ANTHROPIC_API_KEY, 'sample-claude')
+  assert.equal(env.ANTHROPIC_AUTH_TOKEN, '')
+  assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'o')
+  assert.equal(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'h')
+  assert.equal(env.ANTHROPIC_DEFAULT_SONNET_MODEL, 's')
+  await assert.rejects(changeProvider({ ...claude, endpoint: 'https://other.invalid' }), /API Key/)
+  await assert.rejects(changeProvider({ ...claude, id: undefined }), /同名/)
+  const codex = await changeProvider({ ...base, effort: 'high', apiKey: 'sample-codex' })
+  const launch = await localOptions('codex', codex.id)
+  assert.ok(launch.args.includes("model_reasoning_effort='high'"))
+  assert.doesNotMatch(launch.args.join(' '), /sample-codex/)
+  assert.doesNotMatch(await readFile(join(dir, '.dsh', 'agent-hangar', 'providers-v1.json'), 'utf8'), /sample-claude|sample-codex/)
+})
+
+test('CC Switch templates expose only whitelisted fields and omit private URL paths', async t => {
+  const dir = await isolated(t)
+  const db = new DatabaseSync(join(dir, 'cc-switch.db'))
+  try {
+    db.exec('create table providers(id, app_type, name, settings_config, meta, is_current, sort_index)')
+    const insert = db.prepare('insert into providers values (?, ?, ?, ?, ?, ?, ?)')
+    const settings = { env: { ANTHROPIC_MODEL: 'example', ANTHROPIC_BASE_URL: 'https://example.invalid/private-path',
+      ANTHROPIC_API_KEY: 'sample-claude', INTERNAL: 'ignored', ANTHROPIC_DEFAULT_SONNET_MODEL: 'sonnet' } }
+    insert.run('1', 'claude', 'Example', JSON.stringify(settings), '{}', 1, 1)
+    const codex = { auth: { OPENAI_API_KEY: 'sample-codex' },
+      config: 'model="example"\nmodel_provider="demo"\nmodel_reasoning_effort="high"\n[model_providers.demo]\nbase_url="https://example.invalid/v1"\nwire_api="responses"' }
+    insert.run('2', 'codex', 'Example', JSON.stringify(codex), '{}', 1, 2)
+    const rows = await listProfiles(dir, true)
+    assert.doesNotMatch(JSON.stringify(rows), /private-path|ignored|sample-|ANTHROPIC_API_KEY|OPENAI_API_KEY|settings_config/)
+    assert.equal(rows[0].auth, 'api-key')
+    assert.equal(rows[0].sonnet, 'sonnet')
+    assert.equal(rows[0].endpoint, undefined)
+    assert.equal(rows[1].effort, 'high')
+    assert.equal(rows[1].endpoint, base.endpoint)
+    assert.equal((await listProfiles(dir))[1].endpoint, undefined)
+    const args = launchOptions({ app_type: 'codex', settings_config: JSON.stringify(codex) })
+    assert.ok(args.args.includes("model_reasoning_effort='high'"))
+  } finally { db.close() }
+})

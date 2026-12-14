@@ -1,0 +1,62 @@
+.ah-app-center { margin:auto; padding:0; background:var(--bg); border:1px solid var(--line); width:min(568px,94vw); max-height:90dvh; border-radius:8px; box-shadow:0 12px 45px #0002; overflow:hidden; box-sizing:border-box; container:app / inline-size }
+.ah-app-center[open] { display:flex; flex-direction:column }
+.ah-app-center::backdrop { background:#141b2b38 }
+.ah-app-center * { box-sizing:border-box }
+.ah-app-center svg { flex:none }
+.ah-app-center button, .ah-app-center a { display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:6px 9px; min-height:30px; border:none; border-radius:5px; background:transparent; font:inherit; font-size:12px; color:inherit; cursor:pointer; text-decoration:none; white-space:nowrap }
+.ah-app-center button:hover:not(:disabled), .ah-app-center a:hover { background:var(--hover) }
+.ah-app-center button:disabled { opacity:.5; cursor:default }
+.ah-app-center :focus-visible { outline:2px solid var(--blue); outline-offset:-2px }
+.ah-app-center header, .ah-app-center footer, .ah-app-summary, .ah-app-brief, .ah-app-feedback, .ah-folder-edit, .ah-app-actions { display:flex; align-items:center; gap:6px; min-width:0 }
+.ah-app-center header, .ah-app-center footer, .ah-app-summary, .ah-app-feedback { padding-inline:20px; flex:none }
+.ah-app-center header { gap:8px; padding-block:14px 10px }
+.ah-app-center header strong { flex:1; font-size:16px; font-weight:600 }
+.ah-app-center header button { padding:7px }
+.ah-app-control > i { background:var(--blue); width:6px; height:6px; border-radius:50% }
+.ah-app-summary, .ah-app-center footer { font-size:12px; color:var(--muted); justify-content:space-between; flex-wrap:wrap }
+.ah-app-summary { padding-block:0 11px; border-bottom:1px solid var(--line) }
+.ah-app-center .ah-app-check, .ah-app-center a, .ah-app-center .ah-app-location { color:var(--blue) }
+.ah-app-scroll { overflow-y:auto; min-height:0; padding:0 20px 12px; scrollbar-width:thin; overscroll-behavior:contain }
+.ah-app-center h3 { margin:14px 0 2px; font-size:12px; color:var(--muted); font-weight:500 }
+.ah-app-line { padding-block:11px }
+.ah-app-line + .ah-app-line { border-top:1px solid var(--line) }
+.ah-app-brief { gap:11px }
+.ah-app-mark { display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:7px; color:#fff; background:#147b6d }
+.ah-app-mark[data-app=doubao] { background:#4072da }
+.ah-app-mark[data-app=codex-desktop] { background:#eef2f7 }
+.ah-app-label { flex:1; display:grid; gap:1px; min-width:0; overflow-wrap:anywhere }
+.ah-app-label strong { font-size:14px; font-weight:550 }
+.ah-app-label span, .ah-app-note, .ah-app-details { font-size:12px; color:var(--muted) }
+.ah-app-label b { color:var(--blue); font-weight:500 }
+.ah-app-actions { flex:none; gap:2px }
+.ah-app-actions button[aria-expanded=true] svg { transform:rotate(180deg) }
+.ah-app-actions button[aria-expanded] { color:var(--muted); padding:6px }
+.ah-app-actions .ah-app-primary { background:var(--blue); color:var(--bg); margin-inline:3px }
+.ah-app-actions .ah-app-primary:hover:not(:disabled) { background:var(--blue); filter:brightness(.93) }
+.ah-app-center .ah-app-location { margin-left:40px; padding:4px; min-height:22px; max-width:calc(100% - 40px) }
+.ah-app-details, .ah-app-note { margin:5px 0 0 43px; line-height:1.65; overflow-wrap:anywhere }
+.ah-app-details a { padding:2px 0 }
+.ah-app-details code { color:var(--ink); font:inherit; user-select:text }
+.ah-app-details label { display:block; margin-top:5px }
+.ah-folder-edit { border:1px solid var(--line); border-radius:6px; margin-block:4px 6px; padding:2px }
+.ah-folder-edit input { flex:1; min-width:0; color:var(--ink); font:inherit; border:none; background:none; padding:5px 8px }
+.ah-app-feedback { flex-wrap:wrap; background:var(--quiet); padding-block:10px; font-size:12px }
+.ah-app-feedback span { flex:1; overflow-wrap:anywhere }
+.ah-app-feedback progress { width:100%; height:5px; accent-color:var(--blue) }
+.ah-app-center [role=alert] { color:var(--red) }
+.ah-app-center footer { border-top:1px solid var(--line); padding-block:13px }
+.ah-app-center footer label { display:flex; align-items:center; gap:6px; cursor:pointer }
+.ah-app-center footer input { margin:0; accent-color:var(--blue) }
+@media (prefers-reduced-motion:no-preference) { .ah-rotating { animation:ah-spin 1.6s linear infinite } }
+@container app (max-width:420px) {
+  .ah-app-center header, .ah-app-center footer, .ah-app-summary, .ah-app-feedback, .ah-app-scroll { padding-inline:12px }
+  .ah-app-brief { gap:7px; flex-wrap:wrap }
+  .ah-app-actions { margin-left:auto; gap:1px }
+  .ah-app-label { min-width:104px }
+  .ah-app-actions button { padding:5px 6px }
+  .ah-app-details, .ah-app-note { margin-left:0 }
+}
+@container panel (max-width:490px) {
+  .ah-root .ah-app-control span { display:none }
+  .ah-root .ah-app-control { padding:6px }
+}

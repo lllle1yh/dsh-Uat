@@ -1,0 +1,343 @@
+import { api } from './connection.js'
+import { createTerminal } from './terminal.js'
+import { readProjects, moveProject } from './projects.js'
+import { createAppCenter } from './app-center.js'
+import { createDesktopSession, desktopApps } from './desktop-panel.jsx'
+import { projectHistory, readFlags, sessionIdentity, updateFlags } from './session-state.js'
+import { labels, updateLabels } from './agent-labels.js'
+
+const profileAgents = ['claude', 'codex']
+const historyTtl = 15_000
+const initialFilters = { query: '', provider: '', local: false, named: false }
+export const basename = path => path?.split(/[\\/]/).filter(Boolean).pop() || path || ''
+
+function read(name) {
+  try { return localStorage.getItem('dsh-agent-hangar:' + name) } catch { return null }
+}
+function save(name, value) {
+  try { localStorage.setItem('dsh-agent-hangar:' + name, value) } catch { /* session only */ }
+}
+function savedChoices() {
+  try {
+    const saved = JSON.parse(read('choices-v1') || '{}')
+    return Object.fromEntries(profileAgents.filter(a => typeof saved[a] === 'string' && saved[a]).map(a => [a, saved[a]]))
+  } catch { return {} }
+}
+function previous() {
+  try {
+    return JSON.parse(read('tabs') || '[]').filter(t => typeof t?.agent === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(t.agent) &&
+      typeof t.cwd === 'string' && t.cwd && typeof t.title === 'string'
+      && (t.resumeId == null || typeof t.resumeId === 'string'))
+  } catch { return [] }
+}
+
+export function createWorkspace(ctx) {
+  const storedFont = Number(read('font'))
+  const listeners = new Set()
+  const terminals = new Map()
+  const desktops = new Map()
+  const views = new Map()
+  let originals = []
+  const dirKey = agent => agent ? 'cwd:' + agent : 'cwd'
+  let load = 0, freshUntil = 0, menuLoadUntil = 0
+  let state = {
+    tabs: [], active: null, previous: previous(), cwd: read('cwd') || '',
+    font: storedFont >= 9 && storedFont <= 22 ? storedFont : 14,
+    busy: false, history: [], agents: {}, agentList: [], errors: [], filters: initialFilters,
+    sessionFlags: readFlags(read('session-flags-v1')), archived: [], sessionMenu: null, sessionFork: false,
+    projects: readProjects(read('projects-v1')), menuOpen: false,
+    profiles: [], choices: savedChoices(), profileError: '', loadingProfiles: false, canOpen: false, canSave: false,
+    hasSwitchProfiles: false, providerReady: false, providerDialog: null,
+  }
+  function patch(data) {
+    if (data.choices) save('choices-v1', JSON.stringify(data.choices))
+    state = { ...state, ...data }
+    for (const notify of listeners) notify()
+  }
+  function persist(tabs, active, previous = state.previous) {
+    const saved = [...tabs.filter(tab => !tab.desktop), ...previous].map(({ agent, cwd, title, resumeId }) => ({ agent, cwd, title, resumeId }))
+    save('tabs', JSON.stringify(saved))
+    patch({ tabs, active, previous })
+  }
+  function updateProjects(changes) {
+    const projects = { ...state.projects, ...changes }
+    save('projects-v1', JSON.stringify(projects))
+    patch({ projects })
+  }
+  function changeView(provider) {
+    views.set(state.filters.provider, state.filters)
+    const filters = views.get(provider) || { ...initialFilters, provider }
+    const path = read(dirKey(provider)) ||
+      state.history.find(s => s.cwd && (!provider || s.agent === provider))?.cwd || read('cwd') || ''
+    return { filters, cwd: path }
+  }
+  function rememberProject(agent, cwd) {
+    save(dirKey(agent), cwd)
+    if (!state.filters.provider) save(dirKey(''), cwd)
+    return !state.filters.provider || state.filters.provider === agent ? { cwd } : {}
+  }
+  function changeSession(key, changes) {
+    const sessionFlags = updateFlags(state.sessionFlags, key, changes)
+    if (!key.startsWith('tab:')) {
+      const persistent = Object.entries(sessionFlags).filter(([id]) => !id.startsWith('tab:'))
+      save('session-flags-v1', JSON.stringify(Object.fromEntries(persistent)))
+    }
+    patch({ sessionFlags, ...projectHistory(originals, sessionFlags) })
+    if (changes.title) {
+      const renamed = tab => !tab.desktop && sessionIdentity(tab, true).key === key ? { ...tab, title: sessionFlags[key].title } : tab
+      persist(state.tabs.map(renamed), state.active, state.previous.map(renamed))
+    }
+  }
+  function markRead(item, tab) {
+    const { key } = sessionIdentity(item, tab)
+    if (state.sessionFlags[key]?.unread) changeSession(key, { unread: false })
+  }
+  function select(id) {
+    const tab = state.tabs.find(t => t.id === id)
+    if (tab && !tab.desktop) markRead(tab, true)
+    patch({ active: id, ...(tab && !tab.desktop && rememberProject(tab.agent, tab.cwd)) })
+    if (id) terminals.get(id)?.focus()
+  }
+  function showDesktop(app, name) {
+    if (!Object.hasOwn(desktopApps, app) && !(typeof app === 'string' && /^app:[0-9a-f]{64}$/.test(app) && typeof name === 'string' && name.trim())) return
+    ctx.layout.selectPanel('agent-hangar')
+    const existing = state.tabs.find(tab => tab.desktop === app)
+    if (existing) return select(existing.id)
+    const id = crypto.randomUUID()
+    const tab = { id, desktop: app, title: desktopApps[app] || name.trim(), status: 'starting' }
+    const session = createDesktopSession(app, id, (status, message, choices) => {
+      if (!desktops.has(id)) return
+      if (status === 'closed') return close(id)
+      patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message, choices } : t) })
+    })
+    desktops.set(id, session)
+    patch({ tabs: [...state.tabs, tab], active: id })
+  }
+  function project(cwd, provider = state.filters.provider) {
+    if (cwd?.trim()) {
+      save(dirKey(provider), cwd.trim())
+      if (provider === state.filters.provider) patch({ cwd: cwd.trim() })
+    }
+  }
+  function open({ agent, cwd, resumeId, title, forkSource }, replaceId = null, previousItem = null) {
+    if (!cwd || typeof agent !== 'string' || !agent) return
+    if (state.agentList.length && !state.agentList.some(item => item.id === agent)) return
+    const existing = resumeId && state.tabs.find(t => t.agent === agent && t.resumeId === resumeId)
+    if (existing && !replaceId) return select(existing.id)
+    const id = crypto.randomUUID()
+    const root = title || basename(cwd)
+    let label = root
+    for (let i = 2; state.tabs.some(t => t.agent === agent && t.title === label && t.id !== replaceId); i++) {
+      label = root + ' · ' + i
+    }
+    const profileId = profileAgents.includes(agent) ? state.choices[agent] || '' : ''
+    const profile = state.profiles.find(p => p.id === profileId && p.agent === agent)
+    if (profileId && !profile?.available) {
+      patch({ providerDialog: agent })
+      if (!state.loadingProfiles) void refreshProfiles()
+      return
+    }
+    if (resumeId) markRead({ agent, id: resumeId }, false)
+    const tab = { id, agent, cwd, resumeId, forkSource, title: label, status: 'starting', profileId, profileName: profile?.name }
+    const terminal = createTerminal(tab, state.font, (status, message) => {
+      if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message } : t) })
+    })
+    terminals.set(id, terminal)
+    if (replaceId) {
+      terminals.get(replaceId)?.dispose()
+      terminals.delete(replaceId)
+    }
+    const tabs = replaceId ? state.tabs.map(t => t.id === replaceId ? tab : t) : [...state.tabs, tab]
+    patch(rememberProject(agent, cwd))
+    persist(tabs, id, state.previous.filter(t => t !== previousItem && !(resumeId && t.resumeId === resumeId && t.agent === agent)))
+  }
+  function close(id) {
+    desktops.get(id)?.dispose()
+    desktops.delete(id)
+    terminals.get(id)?.dispose()
+    terminals.delete(id)
+    const index = state.tabs.findIndex(t => t.id === id)
+    if (state.sessionFlags['tab:' + id]) {
+      const sessionFlags = { ...state.sessionFlags }
+      delete sessionFlags['tab:' + id]
+      patch({ sessionFlags })
+    }
+    const tabs = state.tabs.filter(t => t.id !== id)
+    const next = tabs[index] || tabs.at(-1)
+    if (state.active === id && next && !next.desktop) patch(rememberProject(next.agent, next.cwd))
+    persist(tabs, state.active === id ? next?.id || null : state.active)
+  }
+  let providerRequest = 0
+  async function refreshProfiles(host) {
+    const request = ++providerRequest
+    patch({ loadingProfiles: true, profileError: '' })
+    try {
+      // Never send new methods to a host still being replaced during HMR.
+      let caps = host?.agents ? host : await api('agents')
+      if (caps.providerApi !== 1) {
+        await new Promise(resolve => setTimeout(resolve, 1600))
+        if (request !== providerRequest) return
+        caps = await api('agents')
+      }
+      if (caps.providerApi !== 1) throw new Error('服务商模块尚未更新。请刷新配置，或重启 DSH 后再试。')
+      const { profiles, canOpen, canSave, hasSwitchProfiles, notes } = await api('providers')
+      if (request !== providerRequest) return
+      patch({ profiles, canOpen, canSave, hasSwitchProfiles, providerReady: true,
+        profileError: (notes || []).join(' '), loadingProfiles: false })
+    } catch (error) {
+      if (request !== providerRequest) return
+      patch({ profiles: [], canSave: false, canOpen: false, providerReady: false, loadingProfiles: false,
+        profileError: /unknown method/i.test(error.message) ? '服务商模块正在更新，请刷新配置。' : error.message })
+    }
+  }
+  async function refresh(force = false) {
+    if (state.busy || (!force && Date.now() < freshUntil)) return
+    const generation = ++load
+    patch({ busy: true, errors: [] })
+    const errors = [], agents = { ...state.agents }, history = []
+    let agentList = state.agentList
+    try {
+      const result = await api('agents')
+      agentList = Array.isArray(result.agents) ? result.agents : []
+      for (const agent of agentList) agents[agent.id] = agent.available
+      updateLabels(agentList)
+      if (generation === load) {
+        patch({ agents, agentList, sessionFork: result.sessionFork || false })
+        void refreshProfiles(result)
+      }
+    } catch (error) {
+      errors.push(error.message)
+    }
+    const sessionAgents = (agentList.length ? agentList.filter(agent => agent.sessions)
+      : [{ id: 'claude' }, { id: 'codex' }]).map(agent => agent.id)
+    await Promise.all(sessionAgents.map(async agent => {
+      try {
+        const { items } = await api('sessions', { agent, limit: 200 })
+        for (const item of items) {
+          if (item.id && item.title && item.title !== '(empty session)') history.push({ ...item, agent })
+        }
+      } catch (err) {
+        const cached = originals.filter(item => item.agent === agent)
+        history.push(...cached)
+        errors.push((labels[agent] || agent) + '：' + err.message + (cached.length ? '（显示上次结果）' : ''))
+      }
+    }))
+    if (generation !== load) return
+    freshUntil = errors.length ? 0 : Date.now() + historyTtl
+    history.sort((a, b) => b.updatedAt - a.updatedAt)
+    const { provider } = state.filters
+    if (!state.cwd || (provider && !read(dirKey(provider)))) {
+      project(history.find(s => s.cwd && (!provider || provider === s.agent))?.cwd)
+    }
+    originals = history
+    patch({ ...projectHistory(originals, state.sessionFlags), errors, busy: false, agents, agentList })
+  }
+  const apps = createAppCenter({
+    request: api, read, save,
+    onChanged: () => { freshUntil = 0; void refresh(true) },
+  })
+  return {
+    ctx, apps, refresh, refreshProfiles, project, open, close, select, showDesktop,
+    changeSession,
+    setSessionMenu(sessionMenu) { patch({ sessionMenu }) },
+    forkSession(item, id) {
+      if (!id || !(state.sessionFork === true || state.sessionFork[item.agent]) || state.agents[item.agent] !== true) return
+      ctx.layout.selectPanel('agent-hangar')
+      open({ agent: item.agent, cwd: item.cwd, title: item.title + ' · 分叉', forkSource: id })
+    },
+    desktop: id => desktops.get(id),
+    manageProviders(agent) {
+      patch({ providerDialog: agent })
+      if (agent && !state.providerReady && !state.loadingProfiles) void refreshProfiles()
+    },
+    async updateProvider(args, remove = false) {
+      if (!state.canSave) throw new Error('本地配置暂不可用，请刷新后再试')
+      const item = await api(remove ? 'deleteProvider' : 'saveProvider', args)
+      providerRequest++
+      const choices = { ...state.choices }
+      const profiles = state.profiles.filter(p => p.id !== args.id)
+      if (!remove) { profiles.unshift(item); choices[args.agent] = item.id }
+      else if (choices[args.agent] === args.id) delete choices[args.agent]
+      patch({ profiles, choices, loadingProfiles: false })
+      return item
+    },
+    loadMenu() {
+      if (Date.now() < menuLoadUntil) return
+      menuLoadUntil = Date.now() + historyTtl
+      queueMicrotask(() => { if (!state.busy) void refresh() })
+    },
+    chooseProfile(agent, id) {
+      if (!profileAgents.includes(agent)) return
+      if (id && !state.profiles.some(p => p.agent === agent && p.id === id && p.available)) return
+      const choices = { ...state.choices }
+      if (id) choices[agent] = id
+      else delete choices[agent]
+      patch({ choices })
+    },
+    toggleGroup(key) {
+      const expanded = new Set(state.projects.expanded)
+      if (expanded.has(key)) expanded.delete(key)
+      else expanded.add(key)
+      updateProjects({ expanded: [...expanded] })
+    },
+    moveGroup(from, to, after) {
+      const order = moveProject(state.projects.order, state.history, from, to, after)
+      if (order !== state.projects.order) updateProjects({ order })
+    },
+    toggleMenu() { patch({ menuOpen: !state.menuOpen }) },
+    startInProject(agent, cwd, item) {
+      ctx.layout.selectPanel('agent-hangar')
+      open({ agent, cwd, title: item?.title, resumeId: item?.id })
+    },
+    showTab(id) {
+      ctx.layout.selectPanel('agent-hangar')
+      select(id)
+    },
+    showProject(agent, cwd) {
+      rememberProject(agent, cwd)
+      patch({ active: null, cwd, filters: { ...initialFilters, provider: state.filters.provider, local: true } })
+      ctx.layout.selectPanel('agent-hangar')
+    },
+    showLauncher() {
+      patch({ active: null })
+      ctx.layout.selectPanel('agent-hangar')
+    },
+    showProvider(provider) {
+      patch({ active: null, ...changeView(provider) })
+      ctx.layout.selectPanel('agent-hangar')
+    },
+    filter(changes) {
+      patch({ filters: { ...(changes ? state.filters : initialFilters), ...changes, provider: state.filters.provider } })
+    },
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    snapshot: () => state,
+    terminal: id => terminals.get(id),
+    async saveAgent(input) {
+      const saved = await api('saveAgent', input)
+      freshUntil = 0
+      await refresh(true)
+      return saved
+    },
+    async deleteAgent(id) {
+      await api('deleteAgent', { id })
+      freshUntil = 0
+      await refresh(true)
+    },
+    forget(provider) { persist(state.tabs, state.active, provider ? state.previous.filter(t => t.agent !== provider) : []) },
+    setFont(font) {
+      save('font', String(font))
+      for (const terminal of terminals.values()) terminal.setFont(font)
+      patch({ font })
+    },
+    dispose() {
+      apps.dispose()
+      for (const session of desktops.values()) session.dispose()
+      desktops.clear()
+      load++
+      providerRequest++
+      for (const terminal of terminals.values()) terminal.dispose()
+      terminals.clear()
+      listeners.clear()
+    },
+  }
+}

@@ -1,0 +1,156 @@
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Copy, FolderOpen, GitFork, Mail, MailOpen, PencilLine, Pin, PinOff, SquareArrowOutUpRight, SquareTerminal } from 'lucide-react'
+import { sessionIdentity } from './session-state.js'
+import { labels } from './brand.jsx'
+
+function shortcut(e) {
+  if (!e.ctrlKey || !e.shiftKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return
+  return { KeyG: 'rename', KeyU: 'unread', KeyF: 'fork', KeyA: 'archive' }[e.code]
+}
+
+export function sessionTrigger(workspace, item, tab = false, allowed = () => true) {
+  const open = (e, action) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!allowed()) return
+    const anchor = e.currentTarget
+    const rect = anchor.getBoundingClientRect()
+    const mouse = e.type === 'contextmenu' && (e.clientX || e.clientY)
+    workspace.setSessionMenu({ item, tab, anchor, allowed, action, x: mouse ? e.clientX : rect.left + 20,
+      y: mouse ? e.clientY : rect.bottom })
+  }
+  return {
+    'aria-haspopup': 'menu',
+    onContextMenu: event => open(event),
+    onKeyDown(e) {
+      const action = shortcut(e)
+      if (action || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) open(e, action)
+    },
+  }
+}
+
+export function SessionMenu({ workspace, state }) {
+  const menu = state.sessionMenu
+  if (!menu) return null
+  return createPortal(<Popup workspace={workspace} state={state} menu={menu}/>, document.body)
+}
+
+function Popup({ workspace, state, menu }) {
+  const root = useRef(null)
+  const { item, tab, anchor, allowed, x, y } = menu
+  const { id, key } = sessionIdentity(item, tab)
+  const flags = state.sessionFlags[key] || {}
+  const [view, setView] = useState('main')
+  const [error, setError] = useState('')
+  const [name, setName] = useState(item.title)
+  const canResume = tab || !!id && state.agents[item.agent] === true
+  const forkable = !!id && state.agents[item.agent] === true &&
+    (state.sessionFork === true || state.sessionFork?.[item.agent])
+  const noId = '尚未取得原生会话 ID'
+  const close = (focus = true) => {
+    workspace.setSessionMenu(null)
+    if (focus && anchor.isConnected) anchor.focus({ preventScroll: true })
+  }
+  function change(changes) {
+    if (allowed()) workspace.changeSession(key, changes)
+    close()
+  }
+  async function act(code) {
+    if (!allowed()) return close()
+    if (code === 'pin') return change({ pinned: !flags.pinned })
+    if (code === 'rename') return setView('rename')
+    if (code === 'unread') return change({ unread: !flags.unread })
+    if (code === 'archive') return change({ archived: !flags.archived })
+    if (code === 'apps') return setView('apps')
+    if (code === 'back') return setView('main')
+    if (code === 'copy') {
+      if (!id) return
+      try { await navigator.clipboard.writeText(id) }
+      catch { setError('复制失败，请检查剪贴板权限'); return }
+      if (workspace.snapshot().sessionMenu === menu) close()
+      return
+    }
+    if (code === 'fork' && !forkable) return setError(id ? '分叉需要已安装的 CLI 和支持此操作的宿主' : noId)
+    close(false)
+    if (code === 'fork') workspace.forkSession(item, id)
+    if (code === 'folder') workspace.showProject(item.agent, item.cwd)
+    if (code === 'resume' && canResume) {
+      if (tab) workspace.showTab(item.id)
+      else workspace.startInProject(item.agent, item.cwd, item)
+    }
+  }
+  useLayoutEffect(() => {
+    const node = root.current
+    const move = () => {
+      node.style.left = Math.max(6, Math.min(x, innerWidth - node.offsetWidth - 6)) + 'px'
+      node.style.top = Math.max(6, Math.min(y, innerHeight - node.offsetHeight - 6)) + 'px'
+    }
+    move()
+    if (view === 'rename') node.querySelector('input')?.select()
+    else node.querySelector('button:enabled')?.focus({ preventScroll: true })
+    window.addEventListener('resize', move)
+    return () => window.removeEventListener('resize', move)
+  }, [view, error, menu])
+  useLayoutEffect(() => {
+    const outside = e => { if (!root.current?.contains(e.target)) close(false) }
+    const blur = () => close(false)
+    document.addEventListener('pointerdown', outside, true)
+    window.addEventListener('blur', blur)
+    if (menu.action) void act(menu.action)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('blur', blur)
+    }
+  }, [menu])
+  function keyboard(e) {
+    e.stopPropagation()
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      return view === 'main' ? close() : setView('main')
+    }
+    if (view === 'rename') return
+    const action = shortcut(e)
+    if (action) { e.preventDefault(); return act(action) }
+    if (e.key === 'ArrowRight' && e.target.dataset.action === 'apps') return setView('apps')
+    if (e.key === 'ArrowLeft' && view === 'apps') return setView('main')
+    if (e.key === 'Tab') return close()
+    if (!['ArrowUp','ArrowDown','Home','End'].includes(e.key)) return
+    e.preventDefault()
+    const buttons = [...root.current.querySelectorAll('button:enabled')]
+    const i = buttons.indexOf(e.target) + (e.key === 'ArrowUp' ? -1 : 1)
+    buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + buttons.length) % buttons.length].focus()
+  }
+  function row(code, Icon, title, hotkey, disabledReason) {
+    return <button type="button" role="menuitem" data-action={code} title={disabledReason || undefined}
+      disabled={!!disabledReason} onClick={() => void act(code)}>
+      <Icon size={16}/><span>{title}</span>{hotkey && <kbd>Ctrl ⇧ {hotkey}</kbd>}{code === 'apps' && <ChevronRight size={15}/>}
+    </button>
+  }
+  return <div className="ah-session-menu" ref={root} onKeyDown={keyboard} onContextMenu={e => e.preventDefault()}
+    role={view === 'rename' ? 'dialog' : 'menu'} aria-label={view === 'rename' ? '重命名会话' : '会话操作'}>
+    {view === 'rename' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) change({ title: name.trim() }) }}>
+      <label>重命名会话<input autoFocus required maxLength={160} value={name} onChange={e => setName(e.target.value)}/></label>
+      <div><button type="button" onClick={() => close()}>取消</button><button disabled={!name.trim()} type="submit">保存</button></div>
+    </form> : view === 'apps' ? <>
+      {row('back', ChevronLeft, '返回')}
+      <hr/>
+      {row('resume', SquareTerminal, tab ? '切回 ' + labels[item.agent] : labels[item.agent] + ' · 续聊', '', !canResume && 'CLI 不可用')}
+      {row('folder', FolderOpen, '查看本项目会话')}
+    </> : <>
+      {row('pin', flags.pinned ? PinOff : Pin, flags.pinned ? '取消置顶' : '置顶会话')}
+      <hr/>
+      {row('rename', PencilLine, '重命名', 'G')}
+      {row('unread', flags.unread ? MailOpen : Mail, flags.unread ? '标为已读' : '标为未读', 'U')}
+      <hr/>
+      {row('fork', GitFork, '分叉会话', 'F', !forkable && (id ? 'CLI 或宿主不支持分叉' : noId))}
+      <hr/>
+      {row('copy', Copy, '复制 Session ID', '', !id && noId)}
+      {row('apps', SquareArrowOutUpRight, '在应用中打开')}
+      <hr/>
+      {row('archive', flags.archived ? ArchiveRestore : Archive, flags.archived ? '恢复会话' : '归档会话', 'A')}
+    </>}
+    {error && <div role="alert">{error}</div>}
+  </div>
+}

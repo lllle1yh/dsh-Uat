@@ -1,0 +1,62 @@
+{
+  "name": "@local/dsh-agent-hangar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A2Hub brings local CLI agents, project sessions and native Windows apps into DeepSeek Harness.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lllle1yh/dsh-A2Hub.git"
+  },
+  "homepage": "https://github.com/lllle1yh/dsh-A2Hub#readme",
+  "scripts": {
+    "build": "node build.mjs",
+    "preview": "node tests/preview.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "build.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-api-remote-access"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "esbuild": "0.25.12",
+    "lucide-react": "0.468.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1"
+  }
+}

@@ -1,0 +1,176 @@
+/**
+ * Agent definitions: the built-in catalog plus user-defined agents.
+ *
+ * Each definition carries what the launcher, terminal and session browser need:
+ * the command to run, the token template used to resume a native session, and
+ * whether this plugin knows how to read that agent's session history.
+ */
+
+import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+
+/** Built-in agents. `sessions` names the parser; `resume`/`fork` are token templates. */
+export const builtinAgents = Object.freeze([
+  {
+    id: 'claude', label: 'Claude Code', command: 'claude', npm: '@anthropic-ai/claude-code',
+    homepage: 'https://code.claude.com/docs/zh-CN/setup', sessions: 'claude',
+    resume: ['--resume', '{id}'], fork: ['--resume', '{id}', '--fork-session'],
+  },
+  {
+    id: 'codex', label: 'Codex', command: 'codex', npm: '@openai/codex',
+    homepage: 'https://github.com/openai/codex', sessions: 'codex',
+    resume: ['resume', '{id}'], fork: ['fork', '{id}'],
+  },
+  {
+    id: 'opencode', label: 'OpenCode', command: 'opencode', npm: 'opencode-ai',
+    homepage: 'https://opencode.ai', sessions: 'opencode',
+    resume: ['--session', '{id}'], fork: ['--session', '{id}', '--fork'],
+  },
+  {
+    id: 'gemini', label: 'Gemini CLI', command: 'gemini', npm: '@google/gemini-cli',
+    homepage: 'https://github.com/google-gemini/gemini-cli', sessions: null,
+  },
+  {
+    id: 'qwen', label: 'Qwen Code', command: 'qwen', npm: '@qwen-code/qwen-code',
+    homepage: 'https://github.com/QwenLM/qwen-code', sessions: null,
+  },
+  {
+    id: 'copilot', label: 'GitHub Copilot CLI', command: 'copilot', npm: '@github/copilot',
+    homepage: 'https://github.com/github/copilot-cli', sessions: null,
+  },
+  {
+    id: 'amp', label: 'Amp', command: 'amp', npm: '@sourcegraph/amp',
+    homepage: 'https://ampcode.com', sessions: null,
+  },
+])
+
+const builtinIds = new Set(builtinAgents.map((agent) => agent.id))
+const idPattern = /^[a-z0-9][a-z0-9-]{0,31}$/
+const maxCustom = 30
+
+function storePath() {
+  return join(homedir(), '.dsh', 'agent-hangar', 'agents-v1.json')
+}
+
+function tokens(value, limit = 20) {
+  if (value === undefined || value === null || value === '') return []
+  const list = Array.isArray(value) ? value : typeof value === 'string' ? value.trim().split(/\s+/).filter(Boolean) : null
+  if (!list || list.length > limit) throw new Error('参数数量无效')
+  for (const item of list) {
+    if (typeof item !== 'string' || !item || item.length > 200 || /[\s\0\r\n]/.test(item)) {
+      throw new Error('参数不能为空，且不能包含空白或控制字符；每个参数单独填写')
+    }
+  }
+  return [...list]
+}
+
+function visible(row) {
+  return {
+    id: row.id,
+    label: row.label,
+    command: row.command,
+    args: Array.isArray(row.args) ? row.args : [],
+    resume: Array.isArray(row.resume) ? row.resume : [],
+    homepage: typeof row.homepage === 'string' ? row.homepage : '',
+    custom: true,
+    sessions: null,
+    npm: null,
+  }
+}
+
+/** Custom agents stored on the host under `~/.dsh/agent-hangar/agents-v1.json`. */
+export async function customAgents() {
+  try {
+    const raw = JSON.parse(await readFile(storePath(), 'utf8'))
+    if (!Array.isArray(raw)) return []
+    return raw
+      .filter((row) => row && typeof row.id === 'string' && idPattern.test(row.id) && !builtinIds.has(row.id) &&
+        typeof row.label === 'string' && row.label.trim() && typeof row.command === 'string' && row.command.trim())
+      .slice(0, maxCustom)
+      .map(visible)
+  } catch {
+    return []
+  }
+}
+
+export async function allAgents() {
+  return [...builtinAgents.map((agent) => ({ ...agent, custom: false })), ...(await customAgents())]
+}
+
+export async function resolveAgent(id) {
+  const agent = (await allAgents()).find((item) => item.id === id)
+  if (!agent) throw new Error('未知智能体：' + id)
+  return agent
+}
+
+export async function saveCustomAgent(input) {
+  const label = typeof input?.label === 'string' ? input.label.trim() : ''
+  if (!label || label.length > 40 || /[\0\r\n]/.test(label)) throw new Error('请填写智能体名称（最多 40 个字符）')
+  if (builtinAgents.some((agent) => agent.label.toLowerCase() === label.toLowerCase())) {
+    throw new Error('该名称已被内置智能体使用')
+  }
+  const command = typeof input?.command === 'string' ? input.command.trim() : ''
+  if (!command || command.length > 260 || !/^[A-Za-z0-9._\\/:@+-]+$/.test(command)) {
+    throw new Error('请填写启动命令名称或完整路径，不能包含空格和特殊字符')
+  }
+  const args = tokens(input?.args)
+  const resume = tokens(input?.resume)
+  if (resume.length && !resume.some((token) => token.includes('{id}'))) {
+    throw new Error('续聊参数需要包含 {id} 占位符，留空则不支持续聊')
+  }
+  const homepage = typeof input?.homepage === 'string' && /^https:\/\//.test(input.homepage.trim())
+    ? input.homepage.trim().slice(0, 300) : ''
+  const rows = await customAgents()
+  if (rows.length >= maxCustom) throw new Error('自定义智能体最多 ' + maxCustom + ' 个')
+  if (rows.some((row) => row.label.toLowerCase() === label.toLowerCase())) throw new Error('已有同名自定义智能体')
+  const row = { id: 'custom-' + randomBytes(4).toString('hex'), label, command, args, resume, homepage }
+  const folder = join(homedir(), '.dsh', 'agent-hangar')
+  const temp = join(folder, 'agents-' + randomBytes(4).toString('hex') + '.tmp')
+  try {
+    await mkdir(folder, { recursive: true, mode: 0o700 })
+    await writeFile(temp, JSON.stringify([...rows.map(({ id, label, command, args, resume, homepage }) => ({ id, label, command, args, resume, homepage })), row], null, 2), { mode: 0o600 })
+    await rename(temp, storePath())
+  } catch {
+    await rm(temp, { force: true }).catch(() => {})
+    throw new Error('无法保存自定义智能体，请重试')
+  }
+  return visible(row)
+}
+
+export async function deleteCustomAgent(id) {
+  if (typeof id !== 'string' || !idPattern.test(id)) throw new Error('智能体标识无效')
+  if (builtinIds.has(id)) throw new Error('内置智能体不能删除')
+  const rows = await customAgents()
+  const next = rows.filter((row) => row.id !== id)
+  if (next.length === rows.length) throw new Error('自定义智能体已移除')
+  const folder = join(homedir(), '.dsh', 'agent-hangar')
+  const temp = join(folder, 'agents-' + randomBytes(4).toString('hex') + '.tmp')
+  try {
+    await mkdir(folder, { recursive: true, mode: 0o700 })
+    await writeFile(temp, JSON.stringify(next.map(({ id, label, command, args, resume, homepage }) => ({ id, label, command, args, resume, homepage })), null, 2), { mode: 0o600 })
+    await rename(temp, storePath())
+  } catch {
+    await rm(temp, { force: true }).catch(() => {})
+    throw new Error('无法删除自定义智能体，请重试')
+  }
+  return { removed: true, id }
+}
+
+/** Launch tokens (command, configured args, resume tokens). */
+export function agentTokens(agent, options = {}) {
+  const resumeId = String(options?.resumeId ?? '')
+  if (resumeId && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,149}$/.test(resumeId)) {
+    throw new Error('会话 ID 无效，请重新选择会话')
+  }
+  const tokensList = [agent.command, ...(Array.isArray(agent.args) ? agent.args : [])]
+  if (resumeId) {
+    const template = options.fork ? agent.fork : agent.resume
+    if (!template || template.length === 0) throw new Error((agent.label || agent.id) + ' 不支持续聊')
+    for (const token of template) tokensList.push(token.replaceAll('{id}', resumeId))
+  } else if (options.fork) {
+    throw new Error('分叉需要原生会话 ID')
+  }
+  return tokensList
+}

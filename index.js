@@ -1,0 +1,1121 @@
+/**
+ * A2Hub host.
+ *
+ * One same-origin JSON endpoint used by the browser half:
+ *
+ *   POST /agent-hangar/api   body: { method, args }
+ *   200 { ok: true,  result }
+ *   200 { ok: false, error }
+ *
+ * Methods:
+ *   agents        -> available local agent CLIs
+ *   ccProfiles    -> CC Switch names, selection IDs and availability
+ *   sessions      -> local sessions of one agent (newest first)
+ *   session       -> one local session's messages
+ *   start         -> start a headless run (claude -p / codex exec)
+ *   poll          -> incremental output of a run
+ *   stop          -> terminate a run
+ *   openTerminal  -> open the native CLI in an OS terminal window
+ *   termStart/termPoll/termInput/termResize/termKill -> process owned by a tab
+ *   /agent-hangar/ws -> attach to an existing terminal and stream from offset
+ *
+ * Every failure is reported as { ok: false }; a broken store or a missing CLI
+ * never takes the host down.
+ */
+
+import { open, readdir, stat } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { listProfiles, profileOptions } from './src/cc-switch.js'
+import { providers, changeProvider, localOptions } from './src/providers.js'
+import { createDesktopHost } from './src/desktop-host.js'
+import { createAppLibrary } from './src/app-library.js'
+import { createSoftwareManager, softwareCliDir } from './src/software.js'
+import { allAgents, resolveAgent, saveCustomAgent, deleteCustomAgent, agentTokens } from './src/agents.js'
+import { opencodeSessions, opencodeMessages } from './src/opencode.js'
+
+/** Cordis service injection. */
+export const inject = ['webServer', 'subprocess']
+
+const API_PATH = '/agent-hangar/api'
+const CLAUDE_ROOT = join(homedir(), '.claude', 'projects')
+const CODEX_ROOT = join(homedir(), '.codex', 'sessions')
+
+const MAX_OUTPUT = 4_000_000
+const HEAD_BYTES = 96 * 1024
+const TAIL_BYTES = 96 * 1024
+const MAX_TRANSCRIPT_BYTES = 12 * 1024 * 1024
+const CODEX_INDEX = join(homedir(), '.codex', 'session_index.jsonl')
+
+const JSON_HEADERS = Object.freeze({
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store',
+})
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+function sendJson(res, status, payload) {
+  try {
+    if (!res.headersSent) res.writeHead(status, JSON_HEADERS)
+    if (!res.writableEnded) res.end(JSON.stringify(payload))
+  } catch {
+    /* the peer is gone */
+  }
+}
+
+function readBody(req, limit = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('request body too large'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      if (chunks.length === 0) return resolve({})
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      } catch {
+        reject(new Error('invalid JSON body'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function isInside(root, candidate) {
+  const normalizedRoot = root.toLowerCase().replace(/[\\/]+$/, '')
+  const normalized = candidate.toLowerCase()
+  return normalized === normalizedRoot || normalized.startsWith(normalizedRoot + '\\') || normalized.startsWith(normalizedRoot + '/')
+}
+
+function clip(text, limit) {
+  const value = String(text ?? '')
+  return value.length > limit ? `${value.slice(0, limit)}...` : value
+}
+
+/* ------------------------------------------------------------------ */
+/* CLI discovery                                                       */
+/* ------------------------------------------------------------------ */
+
+function executableNames(cmd) {
+  if (process.platform !== 'win32') return [cmd]
+  return [`${cmd}.exe`, `${cmd}.cmd`, `${cmd}.bat`, `${cmd}.ps1`, cmd]
+}
+
+function findExecutable(cmd) {
+  if (/^(?:[A-Za-z]:[\\/]|[\\/])/.test(cmd) && existsSync(cmd)) return cmd
+  const pathValue = process.env.PATH ?? ''
+  const separator = process.platform === 'win32' ? ';' : ':'
+  const dirs = pathValue.split(separator).filter(Boolean)
+  const managed = softwareCliDir(cmd)
+  if (managed) dirs.unshift(managed)
+  for (const dir of dirs) {
+    for (const name of executableNames(cmd)) {
+      const candidate = join(dir, name)
+      if (existsSync(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+
+async function agentList() {
+  return (await allAgents()).map((agent) => {
+    const location = findExecutable(agent.command)
+    return {
+      id: agent.id,
+      label: agent.label,
+      available: Boolean(location),
+      location: location ?? null,
+      custom: Boolean(agent.custom),
+      sessions: Boolean(agent.sessions),
+      installable: Boolean(agent.npm),
+      npm: agent.npm ?? null,
+      homepage: agent.homepage ?? null,
+    }
+  })
+}
+
+/* ------------------------------------------------------------------ */
+/* Local session stores                                                */
+/* ------------------------------------------------------------------ */
+
+async function walkFiles(root, depth, out) {
+  if (depth < 0) return
+  let entries
+  try {
+    entries = await readdir(root, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    const full = join(root, entry.name)
+    if (entry.isDirectory() && entry.name !== 'subagents') await walkFiles(full, depth - 1, out)
+    else if (entry.isFile() && entry.name.endsWith('.jsonl') && !entry.name.startsWith('agent-')) out.push(full)
+  }
+}
+
+async function readHead(file, bytes = HEAD_BYTES) {
+  const handle = await open(file, 'r')
+  try {
+    const buffer = Buffer.alloc(bytes)
+    const { bytesRead } = await handle.read(buffer, 0, bytes, 0)
+    return buffer.toString('utf8', 0, bytesRead)
+  } finally {
+    await handle.close()
+  }
+}
+
+function firstLineRecords(head) {
+  return head.split(/\r?\n/).filter(Boolean).slice(0, 80)
+}
+
+async function readTail(file, bytes) {
+  const handle = await open(file, 'r')
+  try {
+    const info = await handle.stat()
+    const length = Math.min(bytes, info.size)
+    const buffer = Buffer.alloc(length)
+    await handle.read(buffer, 0, length, info.size - length)
+    return buffer.toString('utf8')
+  } finally {
+    await handle.close()
+  }
+}
+
+function claudeCustomTitle(tail) {
+  let title = ''
+  for (const line of tail.split(/\r?\n/)) {
+    if (!line.includes('custom-title')) continue
+    try {
+      const record = JSON.parse(line)
+      if (record && typeof record.customTitle === 'string' && record.customTitle.trim()) title = record.customTitle.trim()
+    } catch {
+      /* partial line at the boundary */
+    }
+  }
+  return title
+}
+
+async function codexThreadNames(state) {
+  try {
+    const info = await stat(CODEX_INDEX)
+    if (state.codexIndex && state.codexIndex.mtimeMs === info.mtimeMs) return state.codexIndex.names
+    const handle = await open(CODEX_INDEX, 'r')
+    let text = ''
+    try {
+      text = await handle.readFile({ encoding: 'utf8' })
+    } finally {
+      await handle.close()
+    }
+    const names = new Map()
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      try {
+        const record = JSON.parse(line)
+        if (record && record.id && typeof record.thread_name === 'string') names.set(record.id, record.thread_name)
+      } catch {
+        /* skip malformed row */
+      }
+    }
+    state.codexIndex = { mtimeMs: info.mtimeMs, names }
+    return names
+  } catch {
+    return new Map()
+  }
+}
+
+function claudeHeadInfo(head) {
+  let cwd = ''
+  let title = ''
+  for (const line of firstLineRecords(head)) {
+    let record
+    try {
+      record = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!record || record.isSidechain) continue
+    if (!cwd && typeof record.cwd === 'string') cwd = record.cwd
+    if (record.type === 'user' && record.message && !title) {
+      const content = record.message.content
+      const text = typeof content === 'string'
+        ? content
+        : Array.isArray(content)
+          ? content.filter((part) => part && part.type === 'text').map((part) => part.text).join('\n')
+          : ''
+      if (text && !text.trim().startsWith('<') && !text.includes('Caveat:')) title = clip(text.replace(/\s+/g, ' ').trim(), 140)
+    }
+    if (cwd && title) break
+  }
+  return { cwd, title }
+}
+
+function codexTitle(text) {
+  const cleaned = String(text ?? '')
+    .replace(/<environment_context>[\s\S]*?<\/environment_context>/g, '')
+    .replace(/<INSTRUCTIONS>[\s\S]*?<\/INSTRUCTIONS>/g, '')
+    .replace(/^# AGENTS\.md instructions for [^\n]*/i, '')
+    .trim()
+  if (/^<(?:permissions|skills_instructions|turn_aborted|system-reminder|app-context)\b/.test(cleaned)) return ''
+  return clip(cleaned.replace(/\s+/g, ' '), 140)
+}
+
+function codexHeadInfo(head) {
+  let cwd = ''
+  let title = ''
+  let sessionId = ''
+  for (const line of head.split(/\r?\n/)) {
+    let record
+    try {
+      record = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!record) continue
+    if (record.type === 'session_meta' && record.payload) {
+      if (record.payload.source?.subagent || record.payload.source === 'subagent') return { hidden: true }
+      if (typeof record.payload.cwd === 'string') cwd = record.payload.cwd
+      const payloadId = record.payload.session_id ?? record.payload.id
+      if (!sessionId && typeof payloadId === 'string') sessionId = payloadId
+    }
+    if (!title && record.type === 'event_msg' && record.payload?.type === 'user_message') {
+      title = codexTitle(record.payload.message)
+    }
+    if (!title && record.type === 'response_item' && record.payload && record.payload.type === 'message') {
+      const payload = record.payload
+      if (payload.role === 'user' && Array.isArray(payload.content)) {
+        const text = payload.content.filter((part) => part && typeof part.text === 'string').map((part) => part.text).join('\n')
+        title = codexTitle(text)
+      }
+    }
+    if (cwd && title && sessionId) break
+  }
+  return { cwd, title, sessionId }
+}
+
+function projectLabel(cwd, fallback) {
+  if (!cwd) return fallback
+  const trimmed = cwd.replace(/[\\/]+$/, '')
+  const parts = trimmed.split(/[\\/]/)
+  return parts[parts.length - 1] || fallback
+}
+
+async function listSessions(state, args) {
+  const requested = typeof args?.agent === 'string' && args.agent ? args.agent : 'claude'
+  if (requested === 'opencode') {
+    const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
+    return { agent: 'opencode', root: 'opencode.db', items: opencodeSessions(limit) }
+  }
+  if (requested !== 'claude' && requested !== 'codex') return { agent: requested, root: '', items: [] }
+  const agentId = requested
+  const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
+  const root = agentId === 'claude' ? CLAUDE_ROOT : CODEX_ROOT
+  const files = []
+  await walkFiles(root, 3, files)
+  // Avoid serial round trips for every file without exhausting the host's file handles.
+  const stats = []
+  for (let i = 0; i < files.length; i += 24) {
+    await Promise.all(files.slice(i, i + 24).map(async file => {
+      const info = await stat(file).catch(() => null)
+      if (info?.size) stats.push({ file, mtimeMs: info.mtimeMs, size: info.size })
+    }))
+  }
+  stats.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  const threadNames = agentId === 'codex' ? await codexThreadNames(state) : null
+  const items = []
+  async function describe(entry) {
+    const cacheKey = entry.file + ':' + entry.mtimeMs + ':' + entry.size
+    let info = state.cache.get(cacheKey)
+    if (!info) {
+      const head = await readHead(entry.file)
+      info = agentId === 'claude' ? claudeHeadInfo(head) : codexHeadInfo(head)
+      // Codex can write tool and environment metadata before the first user turn.
+      if (agentId === 'codex' && !info.hidden && (!info.title || !info.cwd) && entry.size > HEAD_BYTES) {
+        info = codexHeadInfo(await readHead(entry.file, Math.min(entry.size, 1024 * 1024)))
+      }
+      if (agentId === 'claude') {
+        const tail = entry.size > HEAD_BYTES ? await readTail(entry.file, TAIL_BYTES) : head
+        info.customTitle = claudeCustomTitle(tail) || (tail !== head ? claudeCustomTitle(head) : '')
+      }
+      if (state.cache.size >= 2000) state.cache.delete(state.cache.keys().next().value)
+      state.cache.set(cacheKey, info)
+    }
+    if (info.hidden) return null
+    const stem = basename(entry.file, '.jsonl')
+    // A rollout's metadata may exceed the head limit. Never resume by its timestamped filename.
+    const id = agentId === 'claude' ? stem : info.sessionId ||
+      stem.match(/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i)?.[1]
+    if (!id) return null
+    const named = threadNames?.get(id)?.trim() || info.customTitle
+    const title = named || info.title
+    if (!title) return null
+    return {
+      id, path: entry.file, title,
+      cwd: info.cwd || '',
+      project: projectLabel(info.cwd, basename(join(root, '..'))),
+      updatedAt: entry.mtimeMs,
+      size: entry.size,
+      named: Boolean(named),
+    }
+  }
+  for (let i = 0; i < stats.length && items.length < limit; i += 8) {
+    const batch = await Promise.all(stats.slice(i, i + 8).map(entry => describe(entry).catch(() => null)))
+    for (const item of batch) {
+      if (item && items.length < limit) items.push(item)
+    }
+  }
+  return { agent: agentId, root, items }
+}
+
+function claudeMessages(text) {
+  const messages = []
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line[0] !== '{') continue
+    let record
+    try {
+      record = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (record.isSidechain) continue
+    if (record.type !== 'user' && record.type !== 'assistant') continue
+    const message = record.message
+    if (!message) continue
+    const content = message.content
+    let body = ''
+    if (typeof content === 'string') body = content
+    else if (Array.isArray(content)) {
+      body = content
+        .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
+        .map((part) => part.text)
+        .join('\n')
+    }
+    body = body.trim()
+    if (!body) continue
+    if (body.startsWith('<') || body.includes('<environment_context>')) continue
+    messages.push({ role: record.type, text: clip(body, 6000), ts: record.timestamp ?? null })
+  }
+  return messages
+}
+
+function codexMessages(text) {
+  const messages = []
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line[0] !== '{') continue
+    let record
+    try {
+      record = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (record.type !== 'response_item') continue
+    const payload = record.payload
+    if (!payload || payload.type !== 'message') continue
+    if (payload.role !== 'user' && payload.role !== 'assistant') continue
+    if (!Array.isArray(payload.content)) continue
+    let body = payload.content
+      .filter((part) => part && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('\n')
+      .replace(/<environment_context>[\s\S]*?<\/environment_context>/g, '')
+      .trim()
+    if (!body) continue
+    messages.push({ role: payload.role, text: clip(body, 6000), ts: record.timestamp ?? null })
+  }
+  return messages
+}
+
+async function readSession(args) {
+  const requested = typeof args?.agent === 'string' && args.agent ? args.agent : 'claude'
+  if (requested === 'opencode') {
+    const id = String(args?.path ?? '')
+    const messages = opencodeMessages(id)
+    return {
+      agent: 'opencode',
+      path: id,
+      title: messages.find((message) => message.role === 'user')?.text ?? '',
+      messages,
+    }
+  }
+  if (requested !== 'claude' && requested !== 'codex') return { agent: requested, path: '', title: '', messages: [] }
+  const agentId = requested
+  const file = String(args?.path ?? '')
+  const root = agentId === 'claude' ? CLAUDE_ROOT : CODEX_ROOT
+  if (!file || !isInside(root, file)) throw new Error('session path is outside the known store')
+  const info = await stat(file)
+  if (info.size > MAX_TRANSCRIPT_BYTES) throw new Error('session file is too large to open')
+  const handle = await open(file, 'r')
+  let raw = ''
+  try {
+    raw = await handle.readFile({ encoding: 'utf8' })
+  } finally {
+    await handle.close()
+  }
+  const messages = agentId === 'claude' ? claudeMessages(raw) : codexMessages(raw)
+  return {
+    agent: agentId,
+    path: file,
+    title: messages.find((message) => message.role === 'user')?.text ?? '',
+    messages: messages.slice(-400),
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Headless runs                                                       */
+/* ------------------------------------------------------------------ */
+
+function commandLine(agentId, { model, resumeId }) {
+  const quote = (value) => {
+    const text = String(value)
+    return /^[\w@%+=:,./-]+$/.test(text) ? text : `"${text.replace(/"/g, '')}"`
+  }
+  if (agentId === 'claude') {
+    const parts = ['claude', '-p', '--permission-mode', 'acceptEdits']
+    if (model) parts.push('--model', quote(model))
+    if (resumeId) parts.push('--resume', quote(resumeId))
+    return parts.join(' ')
+  }
+  if (agentId !== 'codex') throw new Error('该智能体仅支持终端模式')
+  const parts = ['codex', 'exec', '--skip-git-repo-check']
+  if (model) parts.push('-m', quote(model))
+  if (resumeId) parts.push('resume', quote(resumeId))
+  return parts.join(' ')
+}
+
+async function spawnRun(state, args) {
+  const agentId = typeof args?.agent === 'string' && args.agent ? args.agent : 'claude'
+  if (agentId !== 'claude' && agentId !== 'codex') throw new Error('该智能体仅支持终端模式')
+  const prompt = String(args?.prompt ?? '').trim()
+  if (!prompt) throw new Error('prompt is required')
+  const cwd = String(args?.cwd ?? '').trim() || process.cwd()
+  if (!existsSync(cwd)) throw new Error(`working directory does not exist: ${cwd}`)
+
+  const line = commandLine(agentId, { model: args?.model, resumeId: args?.resumeId })
+  const child = process.platform === 'win32'
+    ? spawn('cmd.exe', ['/d', '/s', '/c', line], { cwd, windowsHide: true })
+    : spawn('/bin/sh', ['-lc', line], { cwd })
+
+  const id = `run-${Date.now()}-${(state.seq += 1)}`
+  const run = {
+    id,
+    agent: agentId,
+    cwd,
+    line,
+    status: 'running',
+    exitCode: null,
+    error: null,
+    text: '',
+    dropped: 0,
+    startedAt: Date.now(),
+    child,
+  }
+  state.runs.set(id, run)
+
+  const append = (chunk) => {
+    run.text += chunk
+    if (run.text.length > MAX_OUTPUT) {
+      const cut = run.text.length - Math.floor(MAX_OUTPUT * 0.7)
+      run.text = run.text.slice(cut)
+      run.dropped += cut
+    }
+  }
+  child.stdout?.setEncoding('utf8')
+  child.stderr?.setEncoding('utf8')
+  child.stdout?.on('data', (chunk) => append(String(chunk)))
+  child.stderr?.on('data', (chunk) => append(String(chunk)))
+
+  child.on('error', (error) => {
+    run.status = 'error'
+    run.error = error.message
+    run.text += `\n[launch failed] ${error.message}`
+  })
+  child.on('close', (code) => {
+    if (run.status === 'running') run.status = 'done'
+    run.exitCode = code
+    run.finishedAt = Date.now()
+  })
+
+  try {
+    child.stdin?.write(prompt)
+    child.stdin?.end()
+  } catch {
+    /* a CLI that never reads stdin is fine */
+  }
+
+  return { runId: id, command: line, cwd }
+}
+
+function pollRun(state, args) {
+  const run = state.runs.get(String(args?.runId ?? ''))
+  if (!run) throw new Error('unknown run')
+  const offset = Math.max(0, Number(args?.offset) || 0)
+  const start = Math.max(offset, run.dropped)
+  const chunk = run.text.slice(start - run.dropped)
+  return {
+    runId: run.id,
+    status: run.status,
+    exitCode: run.exitCode,
+    error: run.error,
+    offset: start + chunk.length,
+    chunk,
+    command: run.line,
+    cwd: run.cwd,
+    agent: run.agent,
+    startedAt: run.startedAt,
+  }
+}
+
+function stopRun(state, args) {
+  const run = state.runs.get(String(args?.runId ?? ''))
+  if (!run) throw new Error('unknown run')
+  try {
+    if (process.platform === 'win32' && run.child?.pid) {
+      spawn('taskkill', ['/pid', String(run.child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+    } else {
+      run.child?.kill('SIGTERM')
+    }
+    run.status = 'stopped'
+  } catch (error) {
+    run.error = String(error?.message ?? error)
+  }
+  return { runId: run.id, status: run.status }
+}
+
+/* ------------------------------------------------------------------ */
+/* Native terminal                                                     */
+/* ------------------------------------------------------------------ */
+
+async function openTerminal(args) {
+  const agentId = typeof args?.agent === 'string' && args.agent ? args.agent : 'claude'
+  const agent = await resolveAgent(agentId)
+  const cwd = String(args?.cwd ?? '').trim() || process.cwd()
+  if (!existsSync(cwd)) throw new Error(`working directory does not exist: ${cwd}`)
+  const resumeId = args?.resumeId ? String(args.resumeId) : ''
+  const cli = agentTokens(agent, { resumeId }).map((token) => (/^[\w@%+=:,./-]+$/.test(token) ? token : `"${token}"`)).join(' ')
+  if (process.platform === 'win32') {
+    const inner = `cd /d "${cwd}" && ${cli}`
+    spawn('cmd.exe', ['/c', 'start', '', 'cmd', '/k', inner], {
+      cwd,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+    }).unref()
+  } else {
+    const shell = process.env.SHELL || '/bin/bash'
+    spawn(shell, ['-lc', `cd "${cwd}" && ${cli}`], { cwd, detached: true, stdio: 'ignore' }).unref()
+  }
+  return { opened: true, cwd, command: cli }
+}
+
+/* ------------------------------------------------------------------ */
+/* Dispatch                                                            */
+/* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* Embedded terminal over WebSocket                                    */
+/* ------------------------------------------------------------------ */
+
+const WS_PATH = '/agent-hangar/ws'
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+
+function terminalArgv(agent, options) {
+  const tokens = agentTokens(agent, options)
+  const cmd = tokens[0]
+  const args = tokens.slice(1)
+  // npm commonly installs .cmd shims on Windows; /c propagates the CLI exit status.
+  return process.platform === 'win32' ? ['cmd.exe', '/d', '/c', cmd, ...args] : [cmd, ...args]
+}
+
+function clampInt(value, min, max, fallback) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return fallback
+  return Math.min(Math.max(Math.round(number), min), max)
+}
+
+function wsAccept(key) {
+  return createHash('sha1').update(key + WS_GUID).digest('base64')
+}
+
+function wsFrame(text) {
+  const payload = Buffer.from(text, 'utf8')
+  const length = payload.length
+  let header
+  if (length < 126) {
+    header = Buffer.from([0x81, length])
+  } else if (length < 65536) {
+    header = Buffer.alloc(4)
+    header[0] = 0x81
+    header[1] = 126
+    header.writeUInt16BE(length, 2)
+  } else {
+    header = Buffer.alloc(10)
+    header[0] = 0x81
+    header[1] = 127
+    header.writeBigUInt64BE(BigInt(length), 2)
+  }
+  return Buffer.concat([header, payload])
+}
+
+function readFrames(buffer, onText, onClose) {
+  let offset = 0
+  while (offset + 2 <= buffer.length) {
+    const first = buffer[offset]
+    const second = buffer[offset + 1]
+    const opcode = first & 0x0f
+    const masked = (second & 0x80) !== 0
+    let length = second & 0x7f
+    let cursor = offset + 2
+    if (length === 126) {
+      if (cursor + 2 > buffer.length) break
+      length = buffer.readUInt16BE(cursor)
+      cursor += 2
+    } else if (length === 127) {
+      if (cursor + 8 > buffer.length) break
+      length = Number(buffer.readBigUInt64BE(cursor))
+      cursor += 8
+    }
+    const maskLength = masked ? 4 : 0
+    if (cursor + maskLength + length > buffer.length) break
+    const mask = masked ? buffer.subarray(cursor, cursor + 4) : null
+    cursor += maskLength
+    const payload = Buffer.from(buffer.subarray(cursor, cursor + length))
+    if (mask) {
+      for (let index = 0; index < payload.length; index += 1) payload[index] ^= mask[index & 3]
+    }
+    cursor += length
+    offset = cursor
+    if (opcode === 0x8) {
+      onClose()
+      return buffer.subarray(offset)
+    }
+    if (opcode === 0x1) onText(payload.toString('utf8'))
+  }
+  return buffer.subarray(offset)
+}
+
+function sendWs(socket, payload) {
+  try {
+    socket.write(wsFrame(JSON.stringify(payload)))
+  } catch {
+    /* peer gone */
+  }
+}
+
+
+const MAX_TERM_CHARS = 2_000_000
+const ORPHAN_MS = 30 * 60_000
+const EXIT_REPLAY_MS = 2 * 60_000
+
+function armExpiry(state, term) {
+  clearTimeout(term.expiry)
+  if (term.removed || (!term.exited && (term.peers.size || term.waiters.size))) return
+  term.expiry = setTimeout(() => {
+    disposeTerm(state, term).catch(() => {})
+  }, term.exited ? EXIT_REPLAY_MS : ORPHAN_MS)
+  term.expiry.unref?.()
+}
+
+function terminalById(state, id) {
+  const term = state.terms.get(String(id ?? ''))
+  if (!term) throw new Error('终端已关闭，请重新启动')
+  if (!term.exited) armExpiry(state, term)
+  return term
+}
+
+function readSince(term, offset) {
+  const end = term.dropped + term.text.length
+  const start = clampInt(offset, 0, end, 0)
+  return {
+    id: term.id,
+    chunk: term.text.slice(Math.max(0, start - term.dropped)),
+    offset: end,
+    truncated: start < term.dropped,
+    exited: term.exited,
+    exitCode: term.exitCode,
+    error: term.error,
+  }
+}
+
+function appendTerminal(term, data) {
+  if (!data || term.exited) return
+  term.text += data
+  if (term.text.length > MAX_TERM_CHARS) {
+    let cut = term.text.length - Math.floor(MAX_TERM_CHARS * 0.6)
+    if (/[\uDC00-\uDFFF]/.test(term.text[cut])) cut++
+    term.text = term.text.slice(cut)
+    term.dropped += cut
+  }
+  const offset = term.dropped + term.text.length
+  for (const peer of term.peers) sendWs(peer.socket, { type: 'output', data, offset })
+  for (const wake of term.waiters) wake()
+}
+
+function finishTerminal(state, term, code, error) {
+  if (term.exited) return
+  appendTerminal(term, term.decoder.decode())
+  term.exited = true
+  term.exitCode = code ?? null
+  term.error = error ? String(error.message ?? error) : null
+  if (state.clients.get(term.clientId) === term.slot) state.clients.delete(term.clientId)
+  for (const peer of term.peers) sendWs(peer.socket, { type: 'exit', code: term.exitCode, error: term.error })
+  for (const wake of term.waiters) wake()
+  armExpiry(state, term)
+}
+
+async function disposeTerm(state, term) {
+  if (term.removed) return term.removal
+  term.removed = true
+  clearTimeout(term.expiry)
+  state.terms.delete(term.id)
+  if (!term.exited) {
+    finishTerminal(state, term, null)
+    term.removal = Promise.resolve().then(() => term.handle.terminate())
+  }
+  for (const peer of term.peers) {
+    peer.term = null
+    peer.socket.end()
+  }
+  term.peers.clear()
+  return term.removal
+}
+
+async function allocateTerminal(state, ctx, slot, spec) {
+  const { cwd, agent, resumeId, clientId, cols, rows } = spec
+  const folder = await stat(cwd).catch(() => null)
+  if (!folder?.isDirectory()) throw new Error('工作目录不存在或不可用：' + cwd)
+  if (state.closed) throw new Error('插件已关闭')
+  const agentDef = await resolveAgent(agent)
+  const argv = terminalArgv(agentDef, { resumeId, fork: spec.fork })
+  if (spec.profileId && agent !== 'claude' && agent !== 'codex') throw new Error('该智能体不支持服务商配置')
+  const profile = spec.profileId?.startsWith('local:') ? await localOptions(agent, spec.profileId)
+    : spec.profileId ? await profileOptions(agent, spec.profileId) : null
+  if (profile) argv.push(...profile.args)
+  if (state.closed) throw new Error('插件已关闭')
+  const managed = softwareCliDir(agentDef.id)
+  const handle = await ctx.subprocess.spawnTerminal({
+    ...(profile || managed ? { env: { ...profile?.env, NoDefaultCurrentDirectoryInExePath: '1',
+      ...(managed && { PATH: managed + (process.platform === 'win32' ? ';' : ':') + (process.env.PATH || '') }),
+    } } : {}),
+    argv, cwd, rows, cols, terminalType: 'xterm-256color', graceMs: 3000,
+    signal: state.abort.signal,
+  })
+  if (state.closed) {
+    await handle.terminate()
+    throw new Error('插件已关闭')
+  }
+  const term = {
+    id: randomUUID(), handle, slot, clientId, cols, rows,
+    text: '', dropped: 0, exited: false, exitCode: null, error: null,
+    decoder: new TextDecoder(), peers: new Set(), waiters: new Set(), operations: Promise.resolve(),
+  }
+  state.terms.set(term.id, term)
+  armExpiry(state, term)
+  handle.output.on('data', chunk => {
+    appendTerminal(term, typeof chunk === 'string' ? chunk : term.decoder.decode(chunk, { stream: true }))
+  })
+  handle.output.once('error', error => {
+    finishTerminal(state, term, null, error)
+    Promise.resolve().then(() => handle.terminate()).catch(() => {})
+  })
+  handle.done.then(
+    outcome => finishTerminal(state, term, outcome?.exitCode),
+    error => finishTerminal(state, term, null, error),
+  )
+  return term
+}
+
+// A tab owns the process. Its transports may change without starting the CLI again.
+async function startTerminalHttp(state, ctx, args) {
+  if (state.closed) throw new Error('插件已关闭')
+  const agent = typeof args?.agent === 'string' && args.agent ? args.agent : 'claude'
+  const cwd = String(args?.cwd ?? '').trim() || process.cwd()
+  const resumeId = String(args?.resumeId ?? '')
+  const clientId = String(args?.clientId ?? '')
+  const cols = clampInt(args?.cols, 20, 600, 100)
+  const rows = clampInt(args?.rows, 2, 300, 30)
+  const profileId = args?.profileId ?? ''
+  if (typeof profileId !== 'string' || (profileId && !/^(?:[a-f0-9]{64}|local:[a-f0-9-]{36})$/.test(profileId))) throw new Error('服务商配置标识无效')
+  const fork = args?.fork === true
+  const key = JSON.stringify([agent, cwd, resumeId, profileId, fork])
+  let slot = clientId && state.clients.get(clientId)
+  if (slot && slot.key !== key) throw new Error('该标签已关联其他终端')
+  if (!slot) {
+    slot = { key }
+    if (clientId) state.clients.set(clientId, slot)
+    slot.ready = allocateTerminal(state, ctx, slot, { agent, cwd, resumeId, fork, clientId, cols, rows, profileId })
+    state.pending.add(slot.ready)
+    try {
+      await slot.ready
+    } catch (error) {
+      if (state.clients.get(clientId) === slot) state.clients.delete(clientId)
+      throw error
+    } finally {
+      state.pending.delete(slot.ready)
+    }
+  }
+  const term = await slot.ready
+  if (term.removed) throw new Error('终端已关闭')
+  armExpiry(state, term)
+  return { id: term.id, cols: term.cols, rows: term.rows, attach: typeof ctx.webServer.registerUpgrade === 'function' }
+}
+
+async function pollTerminalHttp(state, args, res) {
+  const term = terminalById(state, args?.id)
+  const waitMs = clampInt(args?.waitMs, 0, 25000, 0)
+  const offset = Number(args?.offset) || 0
+  if (waitMs && !term.exited && offset === term.dropped + term.text.length && !res?.destroyed) {
+    await new Promise(resolve => {
+      const wake = () => {
+        clearTimeout(timer)
+        term.waiters.delete(wake)
+        res?.off('close', wake)
+        armExpiry(state, term)
+        resolve()
+      }
+      const timer = setTimeout(wake, waitMs)
+      term.waiters.add(wake)
+      res?.once('close', wake)
+      armExpiry(state, term)
+    })
+  }
+  return readSince(term, offset)
+}
+
+function terminalOperation(term, type, args) {
+  const operation = term.operations.then(async () => {
+    if (term.exited) throw new Error('终端进程已退出')
+    if (type === 'input') {
+      const data = String(args?.data ?? '')
+      if (data) await term.handle.write(data)
+      return { ok: true }
+    }
+    const cols = clampInt(args?.cols, 20, 600, term.cols)
+    const rows = clampInt(args?.rows, 2, 300, term.rows)
+    if (cols !== term.cols || rows !== term.rows) {
+      await term.handle.resize(cols, rows)
+      term.cols = cols
+      term.rows = rows
+    }
+    return { ok: true, cols, rows }
+  })
+  term.operations = operation.catch(() => {})
+  return operation
+}
+
+async function killTerminalHttp(state, args) {
+  const term = state.terms.get(String(args?.id ?? ''))
+  if (term) await disposeTerm(state, term)
+  return { ok: true }
+}
+
+function detach(state, peer) {
+  const term = peer.term
+  if (!term) return
+  peer.term = null
+  term.peers.delete(peer)
+  if (peer.legacy) return disposeTerm(state, term)
+  armExpiry(state, term)
+}
+
+async function handleWsMessage(state, ctx, peer, text) {
+  const message = JSON.parse(text)
+  const type = message?.type
+  if (type === 'attach' || type === 'start') {
+    await detach(state, peer)
+    if (peer.closed) return
+    // Older browser bundles start a process on the socket and own it until close.
+    peer.legacy = type === 'start'
+    const id = peer.legacy ? (await startTerminalHttp(state, ctx, message)).id : message.id
+    const term = terminalById(state, id)
+    if (peer.closed) {
+      if (peer.legacy) await disposeTerm(state, term)
+      return
+    }
+    peer.term = term
+    term.peers.add(peer)
+    armExpiry(state, term)
+    sendWs(peer.socket, { type: 'started', id: term.id, cols: term.cols, rows: term.rows })
+    const { chunk, offset, truncated } = readSince(term, message.offset)
+    if (chunk) sendWs(peer.socket, { type: 'output', data: chunk, offset, truncated })
+    if (term.exited) sendWs(peer.socket, { type: 'exit', code: term.exitCode, error: term.error })
+    return
+  }
+  if (!peer.term) throw new Error('终端未连接')
+  if (type === 'input' || type === 'resize') await terminalOperation(peer.term, type, message)
+}
+
+function upgradeHandler(state, ctx) {
+  return (req, socket, head) => {
+    const key = req.headers['sec-websocket-key']
+    if (!key || state.closed) return socket.destroy()
+    const peer = { socket, term: null, closed: false }
+    state.peers.add(peer)
+    const cleanup = () => {
+      if (peer.closed) return
+      peer.closed = true
+      state.peers.delete(peer)
+      Promise.resolve(detach(state, peer)).catch(() => {})
+    }
+    socket.on('error', cleanup)
+    socket.on('close', cleanup)
+    socket.on('end', () => { cleanup(); socket.end() })
+    socket.setNoDelay?.(true)
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        'Sec-WebSocket-Accept: ' + wsAccept(String(key)) + '\r\n\r\n',
+    )
+    let pending = Buffer.alloc(0)
+    let queue = Promise.resolve()
+    const receive = chunk => {
+      if (peer.closed) return
+      pending = readFrames(
+        Buffer.concat([pending, chunk]),
+        text => {
+          queue = queue.then(() => {
+            if (!peer.closed) return handleWsMessage(state, ctx, peer, text)
+          }).catch(error => sendWs(socket, { type: 'error', message: String(error?.message ?? error) }))
+        },
+        () => { cleanup(); socket.end(Buffer.from([0x88, 0])) },
+      )
+    }
+    socket.on('data', receive)
+    if (head?.length) receive(head)
+  }
+}
+
+async function dispatch(state, ctx, body, res) {
+  const method = String(body?.method ?? '')
+  const args = body?.args ?? {}
+  switch (method) {
+    case 'agents':
+      return { agents: await agentList(), providerApi: 1, softwareApi: 1, desktopApi: 3, libraryApi: 1, sessionFork: true, agentApi: 1 }
+    case 'saveAgent':
+      return saveCustomAgent(args)
+    case 'deleteAgent':
+      return deleteCustomAgent(args?.id)
+    case 'appLibrary':
+      return state.library.list({ refresh: args.refresh === true })
+    case 'appIcons':
+      return state.library.icons(args.ids)
+    case 'appImport':
+      return state.library.pick()
+    case 'appForget':
+      return state.library.forget(args.id)
+    case 'desktopIcons':
+      return state.desktop.icons()
+    case 'softwareList':
+      return state.software.list({ checkUpdates: args.checkUpdates === true })
+    case 'softwareStart':
+      state.desktop.invalidate()
+      return state.software.start({ id: args.id, action: args.action, location: args.location })
+    case 'softwareStatus':
+      return state.software.status()
+    case 'softwareCancel':
+      return state.software.cancel()
+    case 'providers':
+      return providers()
+    case 'desktopSync':
+      return state.desktop.sync(args)
+    case 'desktopClose':
+      return state.desktop.closeWindow(args)
+    case 'desktopRelease':
+      return state.desktop.release(args)
+    case 'saveProvider':
+    case 'deleteProvider': {
+      if (state.closed) throw new Error('插件已关闭')
+      const update = state.providerWrite.then(() => changeProvider(args, method === 'deleteProvider'))
+      state.providerWrite = update.catch(() => {})
+      return update
+    }
+    case 'ccProfiles':
+      return { profiles: await listProfiles() }
+    case 'sessions':
+      return listSessions(state, args)
+    case 'session':
+      return readSession(args)
+    case 'start':
+      return spawnRun(state, args)
+    case 'poll':
+      return pollRun(state, args)
+    case 'stop':
+      return stopRun(state, args)
+    case 'openTerminal':
+      return openTerminal(args)
+    case 'termStart':
+      return startTerminalHttp(state, ctx, args)
+    case 'termPoll':
+      return pollTerminalHttp(state, args, res)
+    case 'termInput':
+      return terminalOperation(terminalById(state, args.id), 'input', args)
+    case 'termResize':
+      return terminalOperation(terminalById(state, args.id), 'resize', args)
+    case 'termKill':
+      return killTerminalHttp(state, args)
+    default:
+      throw new Error(`unknown method: ${method}`)
+  }
+}
+
+/**
+ * Mount the API route.
+ * @param {object} ctx Cordis context
+ */
+export function apply(ctx) {
+  const library = createAppLibrary()
+  const state = {
+    library, software: createSoftwareManager(), desktop: createDesktopHost({ library }),
+    providerWrite: Promise.resolve(),
+    runs: new Map(), seq: 0, cache: new Map(), terms: new Map(), clients: new Map(),
+    peers: new Set(), pending: new Set(), abort: new AbortController(), closed: false,
+  }
+  ctx.effect(
+    () => async () => {
+      state.closed = true
+      state.abort.abort()
+      for (const peer of state.peers) peer.socket.destroy()
+      const closing = [...state.terms.values()].map(term => disposeTerm(state, term))
+      for (const run of state.runs.values()) {
+        if (run.status === 'running') stopRun(state, { runId: run.id })
+      }
+      await Promise.allSettled([state.desktop.dispose(), state.library.dispose(), state.software.dispose(), state.providerWrite, ...state.pending, ...closing])
+      state.clients.clear()
+    },
+    'agent-hangar: terminal cleanup',
+  )
+  ctx.effect(
+    () =>
+      ctx.webServer.register({
+        kind: 'prefix',
+        path: API_PATH,
+        handler: (req, res) => {
+          if (req.headers && (req.method !== 'POST' || !/^application\/json\b/i.test(req.headers['content-type'] || '') ||
+              (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site'])))) {
+            return sendJson(res, 403, { ok: false, error: '请通过 DSH 本机页面操作' })
+          }
+          readBody(req)
+            .then((body) => dispatch(state, ctx, body, res))
+            .then((result) => sendJson(res, 200, { ok: true, result }))
+            .catch((error) => sendJson(res, 200, { ok: false, error: String(error?.message ?? error) }))
+        },
+      }),
+    'agent-hangar: /agent-hangar/api',
+  )
+  if (typeof ctx.webServer.registerUpgrade !== 'function') return
+  ctx.effect(
+    () => ctx.webServer.registerUpgrade({ path: WS_PATH, handler: upgradeHandler(state, ctx) }),
+    'agent-hangar: /agent-hangar/ws',
+  )
+}

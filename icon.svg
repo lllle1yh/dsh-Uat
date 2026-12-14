@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="A2Hub">
+  <rect width="64" height="64" rx="15" fill="#10253b"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 48 25 16l13 32M17 36h16" stroke="#eef8ff" stroke-width="5.5"/>
+    <path d="M38 19a6 6 0 1 1 10 5L38 34h14" stroke="#55e6cb" stroke-width="4"/>
+    <path d="m46 44 4 4-4 4" stroke="#55e6cb" stroke-width="3.5"/>
+  </g>
+</svg>

@@ -1,0 +1,215 @@
+import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowUpRight, Check, Copy, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from 'lucide-react'
+import { Brand, labels } from './brand.jsx'
+
+const preset = {
+  codex: { name: 'OpenAI', endpoint: 'https://api.openai.com/v1' },
+  claude: { name: 'Anthropic', endpoint: 'https://api.anthropic.com', auth: 'api-key' },
+}
+const modelPattern = '[a-zA-Z0-9._:\\/\\-]{1,160}'
+const starsKey = 'dsh-agent-hangar:provider-stars-v1'
+
+function readStars() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(starsKey) || '[]')
+    return new Set(ids.filter(id => typeof id === 'string'))
+  } catch { return new Set() }
+}
+
+function IconButton({ label, icon: Icon, ...rest }) {
+  return <button type="button" className="ah-provider-icon" aria-label={label} title={label} {...rest}>
+    <Icon size={15} fill={rest['aria-pressed'] ? 'currentColor' : 'none'}/>
+  </button>
+}
+
+export function ProviderDialog({ workspace }) {
+  const agent = useSyncExternalStore(workspace.subscribe, () => workspace.snapshot().providerDialog)
+  return agent ? <Manager key={agent} agent={agent} workspace={workspace}/> : null
+}
+
+function Editor({ agent, draft, pending, onSave, onCancel }) {
+  const claude = agent === 'claude'
+  const [shown, setShown] = useState(false)
+  const [values, setValues] = useState(draft)
+  const [template, setTemplate] = useState('')
+  const needsKey = !draft.id || draft.endpoint !== values.endpoint?.trim()
+  function field(name) {
+    return { name, value: values[name] || '', onChange: e => setValues({ ...values, [name]: e.target.value }) }
+  }
+  function applyTemplate(id) {
+    setTemplate(id)
+    const defaults = id === 'official' ? preset[agent] : id === 'local'
+      ? { name: '本地网关', endpoint: claude ? 'http://127.0.0.1:8080' : 'http://127.0.0.1:8080/v1' }
+      : { name: '', endpoint: '' }
+    setValues({ ...values, ...defaults, auth: defaults.auth || 'bearer' })
+    setShown(false)
+  }
+  function submit(event) {
+    event.preventDefault()
+    const fields = Object.fromEntries(new FormData(event.currentTarget))
+    onSave({ ...fields, agent, id: draft.id })
+  }
+  return <form onSubmit={submit} autoComplete="off">
+    {!draft.id && <div className="ah-provider-preset" role="group" aria-label="配置模板">
+      <span className="ah-provider-caption">模板</span>
+      {[['custom', '自定义'], ['official', preset[agent].name], ['local', '本地网关']].map(([id, title]) =>
+        <button type="button" key={id} aria-pressed={template === id} disabled={pending}
+          onClick={() => applyTemplate(id)}>{title}</button>)}
+    </div>}
+    {draft.copy && <p>已复制非敏感配置，请填写新密钥。</p>}
+    <label>名称<input autoFocus required maxLength={64} {...field('name')} placeholder="例如：工作账号"/></label>
+    <label>接口地址<input type="url" required maxLength={500} {...field('endpoint')} placeholder={preset[agent].endpoint}/></label>
+    <p>{claude ? 'Anthropic Messages 根地址，不含 /v1/messages。' : 'OpenAI Responses 根地址，通常以 /v1 结尾，不含 /responses。'}</p>
+    <div className="ah-provider-pair">
+      <label>模型 ID<input required pattern={modelPattern} {...field('model')} placeholder="填写服务商提供的模型 ID"/></label>
+      {claude ? <label>鉴权方式<select name="auth" value={values.auth || 'bearer'} onChange={e => setValues({ ...values, auth: e.target.value })}>
+        <option value="bearer">Bearer Token</option><option value="api-key">Anthropic API Key</option>
+      </select></label> : <label>推理强度<select {...field('effort')}>
+        <option value="">沿用 Codex 设置</option>
+        {['minimal', 'low', 'medium', 'high', 'xhigh'].map(level => <option key={level}>{level}</option>)}
+      </select></label>}
+    </div>
+    <div className="ah-provider-key">
+      <label style={{ flex: 1, minWidth: 0 }}>API Key
+        <input key={template} type={shown ? 'text' : 'password'} autoComplete="new-password" name="apiKey" required={needsKey}
+          maxLength={8192} spellCheck={false} placeholder={needsKey ? '填写密钥，不含 Bearer 前缀' : '留空保留原密钥'}/>
+      </label>
+      <IconButton label={shown ? '隐藏输入' : '显示输入'} icon={shown ? EyeOff : Eye} onClick={() => setShown(!shown)}/>
+    </div>
+    {claude && <details open={!!(draft.haiku || draft.sonnet || draft.opus) || undefined}>
+      <summary>Claude 模型映射（可选）</summary>
+      {['Sonnet', 'Opus', 'Haiku'].map(alias => <label key={alias}>{alias}
+        <input {...field(alias.toLowerCase())} pattern={modelPattern} placeholder="留空沿用原有映射"/>
+      </label>)}
+    </details>}
+    <p>{draft.id && needsKey ? '接口地址已更改，需重新填写密钥。' : '密钥由当前 Windows 用户加密保存。'}</p>
+    <footer><button type="button" disabled={pending} onClick={onCancel}>取消</button>
+      <button className="ah-primary" type="submit" disabled={pending}>{pending ? '保存中…' : '保存并使用'}</button></footer>
+  </form>
+}
+
+function Manager({ workspace, agent }) {
+  const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
+  const ref = useRef(null)
+  const [edit, setEdit] = useState(null)
+  const [remove, setRemove] = useState(null)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState('')
+  const [stars, setStars] = useState(readStars)
+  const selected = state.choices[agent] || ''
+  const rows = state.profiles.filter(profile => profile.agent === agent)
+  const needle = query.trim().toLowerCase()
+  const matches = rows.filter(row => (!needle || [row.name, row.model, row.endpoint].some(text => text?.toLowerCase().includes(needle))) &&
+    (filter === 'all' || filter === 'favorites' && stars.has(row.id) || filter === 'local' && row.local || filter === 'switch' && !row.local))
+  const rank = row => row.id === selected ? 3 : stars.has(row.id) ? 2 : row.current ? 1 : 0
+  matches.sort((a, b) => rank(b) - rank(a))
+  const close = () => workspace.manageProviders(null)
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  function reset() { setError(''); setEdit(null); setRemove(null) }
+  function toggleStar(id) {
+    const next = new Set(stars)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setStars(next)
+    try { localStorage.setItem(starsKey, JSON.stringify([...next])) } catch { /* session only */ }
+  }
+  async function perform(action) {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try { await action() }
+    catch (err) { setError(/unknown method/i.test(err.message) ? '请刷新服务商模块后重试。' : err.message) }
+    finally { setPending(false) }
+  }
+  function choose(row) {
+    workspace.chooseProfile(agent, row?.id || '')
+    close()
+  }
+  function duplicate({ name, endpoint, model, auth, effort, sonnet, opus, haiku }) {
+    reset()
+    setEdit({ name: name.slice(0, 59) + ' 副本', endpoint, model, auth, effort, sonnet, opus, haiku, copy: true })
+  }
+  function renderRow(row) {
+    const isDefault = selected === row.id
+    const detail = [row.model, row.endpoint, row.current ? 'CC Switch 当前' : ''].filter(Boolean).join(' · ')
+    const star = stars.has(row.id)
+    return <div key={row.id} className="ah-provider-item" data-selected={isDefault}>
+      <IconButton label={(star ? '取消收藏 ' : '收藏 ') + row.name} aria-pressed={star} icon={Star} onClick={() => toggleStar(row.id)}/>
+      <button className="ah-provider-choose" disabled={!row.available || pending} aria-pressed={isDefault}
+        title={row.available ? '设为默认 · ' + row.name : '需在 CC Switch 启用并选择「使用原有登录」'} onClick={() => choose(row)}>
+        <span className="ah-provider-info"><strong className="ah-cut">{row.name}</strong>
+          {detail && <small className="ah-cut" title={detail}>{detail}</small>}
+        </span>
+        {!row.available ? <em>需代理或登录</em> : isDefault ? <><Check size={14}/><em>默认</em></> : <em>设为默认</em>}
+      </button>
+      {state.canSave && row.available && <IconButton icon={Copy} label={'复制配置 ' + row.name} disabled={pending} onClick={() => duplicate(row)}/>}
+      {row.local && <>
+        <IconButton icon={Pencil} label={'编辑 ' + row.name} disabled={pending} onClick={() => { reset(); setEdit(row) }}/>
+        <IconButton icon={Trash2} label={'删除 ' + row.name} disabled={pending} onClick={() => { reset(); setRemove(row) }}/>
+      </>}
+    </div>
+  }
+  const heading = edit ? edit.id ? '编辑服务商' : edit.copy ? '复制配置' : '添加服务商' : remove ? '删除服务商' : '管理服务商'
+  return <dialog ref={ref} className="ah-providers ah-manager" aria-labelledby="ah-provider-title" onCancel={e => {
+    e.preventDefault()
+    if (!pending) edit || remove ? reset() : close()
+  }}>
+    <header className="ah-provider-heading"><Brand agent={agent} size={25}/><strong id="ah-provider-title">{labels[agent]} · {heading}</strong>
+      <IconButton label="关闭服务商管理" disabled={pending} onClick={close} icon={X}/>
+    </header>
+    {edit ? <Editor agent={agent} draft={edit} pending={pending} onCancel={reset}
+      onSave={values => perform(async () => { await workspace.updateProvider(values); close() })}/>
+    : remove ? <>
+      <p>从本机删除「{remove.name}」？{selected === remove.id ? '将改用原有登录。' : ''}已启动的终端会继续运行。</p>
+      <footer><button disabled={pending} onClick={reset}>取消</button>
+        <button disabled={pending} className="ah-provider-delete" onClick={() => perform(async () => {
+          await workspace.updateProvider({ agent, id: remove.id }, true)
+          if (stars.has(remove.id)) toggleStar(remove.id)
+          reset()
+        })}>确认删除</button></footer>
+    </> : <>
+      <div className="ah-provider-toolbar">
+        <label className="ah-provider-search"><Search size={15}/><input type="search" aria-label="搜索服务商"
+          value={query} placeholder="搜索名称、模型或地址" onChange={e => setQuery(e.target.value)}/></label>
+        <IconButton icon={RefreshCw} label="刷新配置" disabled={state.loadingProfiles || pending}
+          onClick={() => { setError(''); void workspace.refreshProfiles() }}/>
+        <button className="ah-primary" disabled={pending || !state.canSave} onClick={() => { reset(); setEdit({}) }}>
+          <Plus size={14}/>添加服务商</button>
+      </div>
+      <div className="ah-provider-filter" role="group" aria-label="配置来源">
+        {[['all', '全部'], ['local', '本地配置'], ['switch', 'CC Switch'], ['favorites', '收藏']].map(([key, label]) =>
+          <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}
+      </div>
+      <div className="ah-provider-item ah-provider-native" data-selected={!selected}>
+        <button className="ah-provider-choose" disabled={pending} aria-pressed={!selected} onClick={() => choose(null)}>
+          <KeyRound size={15}/><span className="ah-provider-info">使用原有登录</span>
+          {!selected && <Check size={14}/>}<em>{selected ? '恢复默认' : '默认'}</em>
+        </button>
+      </div>
+      {selected && !state.loadingProfiles && !rows.some(row => row.id === selected && row.available) &&
+        <p role="alert">默认配置不可用，请重新选择。</p>}
+      <div className="ah-provider-list">
+        {[true, false].map(local => {
+          const group = matches.filter(row => !!row.local === local)
+          return group.length ? <section key={String(local)}><h3>{local ? '本地配置' : 'CC Switch'} · {group.length}</h3>
+            {group.map(renderRow)}</section> : null
+        })}
+        {!matches.length && <p role="status" className="ah-provider-empty">{state.loadingProfiles ? '正在读取…' : needle ? '没有匹配的服务商'
+          : filter === 'favorites' ? '暂无收藏' : filter === 'switch' ? '没有可导入的 CC Switch 配置' : '暂无配置，可直接添加服务商。'}</p>}
+      </div>
+      <div className="ah-provider-notes">
+        <span className="ah-provider-caption">默认选择用于之后新建和续聊的 {labels[agent]} 终端。</span>
+        {state.canOpen ? <button disabled={pending} onClick={() => { close(); workspace.showDesktop('cc-switch') }}>嵌入 CC Switch<ArrowUpRight size={14}/></button>
+          : state.providerReady && <button onClick={() => { close(); workspace.apps.show('cc-switch') }}>在应用中心查看 CC Switch<ArrowUpRight size={14}/></button>}
+      </div>
+      {state.profileError && <p role="alert">{state.profileError}</p>}
+    </>}
+    {error && <p className="ah-provider-error" role="alert">{error}</p>}
+  </dialog>
+}

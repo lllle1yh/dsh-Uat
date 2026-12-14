@@ -1,0 +1,32 @@
+# Dependencies, generated DSH client, local previews and test output
+node_modules/
+/client.js
+output/
+coverage/
+.playwright-cli/
+test-results/
+*.tgz
+*.log
+*.exe
+*.pdb
+
+# Per-machine settings and local data
+.env
+.env.*
+!.env.example
+.npmrc
+.dsh/
+.claude/
+.codex/
+.cc-switch/
+*.db
+*.db-*
+*.sqlite*
+*.jsonl
+providers-v1.json
+library-v1.json
+agents-v1.json
+*-install-v1.json
+*.local.*
+.DS_Store
+Thumbs.db

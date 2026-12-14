@@ -1,0 +1,26 @@
+.ah-session-menu {
+  position:fixed; z-index:2147483646; width:min(238px,calc(100vw - 12px)); box-sizing:border-box; padding:5px;
+  background:var(--dsw-alias-bg-base,#fff); color:var(--dsw-alias-label-primary,#24272c);
+  --line:var(--dsw-alias-border-l1,#e5e7ec); --blue:var(--dsw-alias-brand-primary,#3768d8);
+  border:1px solid var(--line); border-radius:8px; box-shadow:0 4px 18px #10162024;
+  font:13px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif; max-height:calc(100dvh - 12px); overflow:auto;
+  -webkit-app-region:no-drag; overscroll-behavior:contain;
+}
+.ah-session-menu button { display:flex; align-items:center; padding:7px 9px; border:0; background:none; color:inherit; font:inherit; cursor:pointer; border-radius:5px; gap:9px }
+.ah-session-menu button[role=menuitem] { width:100%; text-align:left }
+.ah-session-menu button:disabled { opacity:.48; cursor:default }
+.ah-session-menu button:enabled:hover,.ah-session-menu button:focus-visible { background:color-mix(in srgb,currentColor 7%,transparent); outline:none }
+.ah-session-menu button span { flex:1 }
+.ah-session-menu kbd { color:var(--dsw-alias-label-secondary,#69717d); font:inherit; font-size:11px }
+.ah-session-menu hr { margin:4px 3px; border:none; border-top:1px solid var(--line) }
+.ah-session-menu [role=alert] { padding:6px 9px; color:var(--dsw-alias-state-error-primary,#c44940); font-size:12px }
+.ah-session-menu form { padding:7px }
+.ah-session-menu form div { display:flex; justify-content:flex-end; gap:6px }
+.ah-session-menu input { font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:5px; width:100%; box-sizing:border-box; padding:7px 8px; margin:8px 0; outline-color:var(--blue) }
+.ah-session-menu button[type=submit] { color:var(--blue); font-weight:600 }
+.ah-native-list .ah-native-item[aria-disabled=true] { color:var(--muted) }
+.ah-native-list .ah-native-item[data-unread=true] span:last-of-type { color:var(--blue); font-weight:600 }
+.ah-native-list .ah-native-pin { color:var(--muted); flex:none }
+.ah-native-list .ah-native-item .ah-native-unread { background:var(--blue); flex:none }
+.ah-native-list .ah-native-archive { width:100%; color:var(--muted); font-size:12px; padding:5px 6px }
+.ah-native-list .ah-native-archive[aria-expanded=true] svg:last-child { transform:rotate(180deg) }

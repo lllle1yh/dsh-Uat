@@ -1,0 +1,54 @@
+.ah-providers.ah-manager { width:min(610px,94vw); padding:18px 20px; border-radius:12px; scrollbar-width:thin }
+.ah-manager * { box-sizing:border-box }
+.ah-manager svg { flex-shrink:0 }
+.ah-manager .ah-provider-caption { font-size:12px; color:var(--muted); line-height:1.5 }
+.ah-manager .ah-provider-heading { padding-bottom:12px; border-bottom:1px solid var(--line); gap:8px }
+.ah-manager .ah-provider-heading strong { font-weight:600 }
+.ah-manager .ah-provider-icon { padding:6px; justify-content:center; flex-shrink:0 }
+.ah-manager .ah-provider-icon[aria-pressed=true] { color:#c38722 }
+.ah-manager .ah-provider-toolbar, .ah-manager .ah-provider-filter { display:flex; gap:7px; align-items:center; flex-wrap:wrap; margin:12px 0 }
+.ah-manager .ah-provider-search { display:flex; align-items:center; margin:0; border:1px solid var(--line); border-radius:6px; flex:1 1 150px; padding:0 8px; color:var(--muted); gap:7px }
+.ah-manager .ah-provider-search:focus-within { border-color:var(--blue) }
+.ah-manager .ah-provider-search input { width:100%; min-width:0; border:0; padding:7px 0; background:none; color:var(--ink); font-size:13px; outline:none }
+.ah-manager .ah-provider-filter { gap:3px; margin:10px 0; font-size:12px; color:var(--muted) }
+.ah-manager .ah-provider-filter button[aria-pressed=true] { color:var(--blue); background:var(--wash); font-weight:600 }
+.ah-manager .ah-provider-filter button { padding:4px 8px }
+.ah-manager .ah-provider-list { overflow:auto; max-height:min(46dvh,440px); overscroll-behavior:contain; scrollbar-width:thin }
+.ah-manager .ah-provider-list section { padding:0; margin:0; border:0 }
+.ah-manager .ah-provider-list h3 { position:sticky; top:0; z-index:1; margin:0; padding:6px 8px; background:var(--bg); font-size:12px; color:var(--muted); font-weight:500; border-bottom:1px solid var(--line) }
+.ah-manager .ah-provider-item { display:flex; gap:2px; padding:5px 2px; align-items:center; border-radius:7px; min-width:0 }
+.ah-manager .ah-provider-item[data-selected=true] { background:var(--wash) }
+.ah-manager .ah-provider-item:hover { background:var(--quiet) }
+.ah-manager .ah-provider-choose { flex:1; gap:8px; text-align:left; min-height:38px; padding:5px 7px }
+.ah-manager .ah-provider-choose[aria-pressed=true] { color:var(--blue) }
+.ah-manager .ah-provider-info { display:grid; gap:2px; min-width:0; flex:1 }
+.ah-manager .ah-provider-info small { color:var(--muted); font-size:11px }
+.ah-manager .ah-provider-choose em { white-space:nowrap; font-size:11px; font-style:normal }
+.ah-manager .ah-provider-notes { margin-top:12px; padding-top:11px; border-top:1px solid var(--line); display:flex; gap:7px; align-items:center; justify-content:space-between; flex-wrap:wrap }
+.ah-manager .ah-provider-notes span { flex:1 1 190px }
+.ah-manager .ah-provider-notes button, .ah-manager .ah-provider-notes a { color:var(--blue); font-size:12px }
+.ah-manager .ah-provider-pair { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+.ah-manager .ah-provider-pair label { margin:0; min-width:0 }
+.ah-manager select { width:100%; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; min-width:0; font:inherit; font-size:13px; min-height:36px }
+.ah-manager input { min-width:0; min-height:36px; font:inherit; font-size:13px }
+.ah-manager input:invalid:not(:placeholder-shown) { border-color:var(--red) }
+.ah-manager summary { color:var(--blue); cursor:pointer; font-size:12px }
+.ah-manager .ah-provider-preset { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:12px 0; font-size:12px }
+.ah-manager .ah-provider-preset button { border:1px solid var(--line); padding:4px 8px }
+.ah-manager .ah-provider-preset button[aria-pressed=true] { color:var(--blue); border-color:var(--blue); background:var(--wash) }
+.ah-manager .ah-provider-preset button:disabled { cursor:not-allowed }
+.ah-manager .ah-provider-delete { color:var(--red) }
+.ah-manager .ah-provider-key { display:flex; align-items:center; gap:6px }
+.ah-manager .ah-provider-key input { flex:1 }
+.ah-manager .ah-provider-native { margin:10px 0; border:1px solid var(--line) }
+.ah-manager .ah-provider-empty { padding:18px 8px; text-align:center; overflow-wrap:anywhere }
+.ah-manager .ah-provider-error { overflow-wrap:anywhere }
+@media (max-width:480px) {
+  .ah-providers.ah-manager { padding:13px; max-height:94dvh }
+  .ah-manager .ah-provider-pair { grid-template-columns:minmax(0,1fr); gap:7px }
+  .ah-manager .ah-provider-icon { padding:5px }
+  .ah-manager .ah-provider-filter button { padding:4px 5px }
+  .ah-manager .ah-provider-choose { padding:4px; gap:4px }
+  .ah-manager .ah-provider-choose em { overflow:hidden; max-width:44px }
+  .ah-manager .ah-provider-toolbar { gap:5px }
+}
