@@ -23,10 +23,10 @@
  * never takes the host down.
  */
 
-import { open, readdir, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { listProfiles, profileOptions } from './src/cc-switch.js'
@@ -46,6 +46,8 @@ const CLAUDE_ROOT = join(homedir(), '.claude', 'projects')
 const CODEX_ROOT = join(homedir(), '.codex', 'sessions')
 
 const MAX_OUTPUT = 4_000_000
+const MAX_BODY = 32 * 1024 * 1024
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const HEAD_BYTES = 96 * 1024
 const TAIL_BYTES = 96 * 1024
 const MAX_TRANSCRIPT_BYTES = 12 * 1024 * 1024
@@ -477,6 +479,60 @@ async function readSession(args) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Pasted images                                                       */
+/* ------------------------------------------------------------------ */
+
+const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp' }
+let lastImagePrune = 0
+
+function imageDir() {
+  return join(homedir(), '.dsh', 'agent-hangar', 'images')
+}
+
+function matchesImage(buffer, type) {
+  if (buffer.length < 8) return false
+  const text = (start, end) => buffer.subarray(start, end).toString('ascii')
+  if (type === 'image/png') return buffer[0] === 0x89 && text(1, 4) === 'PNG' && buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a
+  if (type === 'image/jpeg') return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
+  if (type === 'image/gif') return text(0, 6) === 'GIF87a' || text(0, 6) === 'GIF89a'
+  if (type === 'image/webp') return buffer.length >= 12 && text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP'
+  if (type === 'image/bmp') return buffer[0] === 0x42 && buffer[1] === 0x4d
+  return false
+}
+
+async function pruneImages(folder) {
+  if (Date.now() - lastImagePrune < 60 * 60_000) return
+  lastImagePrune = Date.now()
+  const cutoff = Date.now() - 7 * 24 * 60 * 60_000
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith('paste-')) continue
+    const file = join(folder, entry.name)
+    const info = await stat(file).catch(() => null)
+    if (info && info.mtimeMs < cutoff) await unlink(file).catch(() => {})
+  }
+}
+
+async function saveImage(args) {
+  const data = typeof args?.data === 'string' ? args.data : ''
+  const match = /^data:(image\/(?:png|jpeg|gif|webp|bmp));base64,([A-Za-z0-9+/=]+)$/.exec(data)
+  if (!match) throw new Error('仅支持粘贴 PNG、JPEG、GIF、WebP 或 BMP 图片')
+  const raw = match[2]
+  if (raw.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 4) throw new Error('图片超过 20 MB，无法粘贴')
+  const buffer = Buffer.from(raw, 'base64')
+  if (!buffer.length) throw new Error('图片内容为空')
+  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('图片超过 20 MB，无法粘贴')
+  const type = match[1]
+  if (!matchesImage(buffer, type)) throw new Error('图片内容与格式不符，无法粘贴')
+  const folder = imageDir()
+  await mkdir(folder, { recursive: true, mode: 0o700 })
+  const file = join(folder, `paste-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}.${IMAGE_TYPES[type]}`)
+  await writeFile(file, buffer, { mode: 0o600 })
+  void pruneImages(folder).catch(() => {})
+  return { path: file, size: buffer.length }
+}
+
+/* ------------------------------------------------------------------ */
 /* Headless runs                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -633,9 +689,28 @@ async function openTerminal(args) {
 
 const WS_PATH = '/agent-hangar/ws'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+let claudeThemeDir
+
+// Claude Code keeps its own theme setting; make it follow the terminal's
+// light/dark surface via a temporary --settings overlay.
+async function claudeThemeArgs(light) {
+  try {
+    claudeThemeDir ??= mkdtemp(join(tmpdir(), 'a2hub-claude-'))
+    const folder = await claudeThemeDir
+    const file = join(folder, `theme-${light ? 'light' : 'dark'}.json`)
+    await writeFile(file, JSON.stringify({ theme: light ? 'light' : 'dark' }), { mode: 0o600 })
+    return ['--settings', file]
+  } catch {
+    return []
+  }
+}
 
 function terminalArgv(agent, options) {
   const tokens = agentTokens(agent, options)
+  if (Array.isArray(options?.extra) && options.extra.length) {
+    const at = 1 + (Array.isArray(agent.args) ? agent.args.length : 0)
+    tokens.splice(at, 0, ...options.extra)
+  }
   const cmd = tokens[0]
   const args = tokens.slice(1)
   if (agent.custom && process.platform === 'win32' && /^[a-z]:[\\/]/i.test(cmd)) {
@@ -805,7 +880,8 @@ async function allocateTerminal(state, ctx, slot, spec) {
   if (!folder?.isDirectory()) throw new Error('工作目录不存在或不可用：' + cwd)
   if (state.closed) throw new Error('插件已关闭')
   const agentDef = await resolveAgent(agent)
-  const argv = terminalArgv(agentDef, { resumeId, fork: spec.fork })
+  const themeArgs = agentDef.id === 'claude' && typeof spec.light === 'boolean' ? await claudeThemeArgs(spec.light) : []
+  const argv = terminalArgv(agentDef, { resumeId, fork: spec.fork, extra: themeArgs })
   if (spec.profileId && agent !== 'claude' && agent !== 'codex') throw new Error('该智能体不支持服务商配置')
   const profile = spec.profileId?.startsWith('local:') ? await localOptions(agent, spec.profileId)
     : spec.profileId ? await profileOptions(agent, spec.profileId) : null
@@ -813,8 +889,11 @@ async function allocateTerminal(state, ctx, slot, spec) {
   if (state.closed) throw new Error('插件已关闭')
   const location = agentDef.custom && findExecutable(agentDef.command)
   const managed = location ? dirname(location) : softwareCliDir(agentDef.id)
+  const envNeeded = profile || managed || agentDef.custom || spec.light !== undefined
   const handle = await ctx.subprocess.spawnTerminal({
-    ...(profile || managed || agentDef.custom ? { env: { ...profile?.env, NoDefaultCurrentDirectoryInExePath: '1',
+    ...(envNeeded ? { env: { ...profile?.env,
+      ...(spec.light !== undefined && { COLORFGBG: spec.light ? '0;15' : '15;0' }),
+      NoDefaultCurrentDirectoryInExePath: '1',
       ...(managed && { PATH: managed + (process.platform === 'win32' ? ';' : ':') + (process.env.PATH || '') }),
     } } : {}),
     argv, cwd, rows, cols, terminalType: 'xterm-256color', graceMs: 3000,
@@ -857,13 +936,14 @@ async function startTerminalHttp(state, ctx, args) {
   const profileId = args?.profileId ?? ''
   if (typeof profileId !== 'string' || (profileId && !/^(?:[a-f0-9]{64}|local:[a-f0-9-]{36})$/.test(profileId))) throw new Error('服务商配置标识无效')
   const fork = args?.fork === true
+  const light = args?.light === true ? true : args?.light === false ? false : undefined
   const key = JSON.stringify([agent, cwd, resumeId, profileId, fork])
   let slot = clientId && state.clients.get(clientId)
   if (slot && slot.key !== key) throw new Error('该标签已关联其他终端')
   if (!slot) {
     slot = { key }
     if (clientId) state.clients.set(clientId, slot)
-    slot.ready = allocateTerminal(state, ctx, slot, { agent, cwd, resumeId, fork, clientId, cols, rows, profileId })
+    slot.ready = allocateTerminal(state, ctx, slot, { agent, cwd, resumeId, fork, clientId, cols, rows, profileId, light })
     state.pending.add(slot.ready)
     try {
       await slot.ready
@@ -1011,7 +1091,9 @@ async function dispatch(state, ctx, body, res) {
   const args = body?.args ?? {}
   switch (method) {
     case 'agents':
-      return { agents: await agentList(), providerApi: 1, softwareApi: 1, desktopApi: 3, libraryApi: 1, sessionFork: true, agentApi: 1, agentEdit: true }
+      return { agents: await agentList(), providerApi: 1, softwareApi: 1, desktopApi: 3, libraryApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
+    case 'saveImage':
+      return saveImage(args)
     case 'saveAgent':
       return saveCustomAgent(args)
     case 'deleteAgent':
@@ -1115,7 +1197,7 @@ export function apply(ctx) {
               (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site'])))) {
             return sendJson(res, 403, { ok: false, error: '请通过 DSH 本机页面操作' })
           }
-          readBody(req)
+          readBody(req, MAX_BODY)
             .then((body) => dispatch(state, ctx, body, res))
             .then((result) => sendJson(res, 200, { ok: true, result }))
             .catch((error) => sendJson(res, 200, { ok: false, error: String(error?.message ?? error) }))

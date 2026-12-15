@@ -5,6 +5,7 @@ import { createAppCenter } from './app-center.js'
 import { createDesktopSession, desktopApps } from './desktop-panel.jsx'
 import { projectHistory, readFlags, sessionIdentity, updateFlags } from './session-state.js'
 import { labels, updateLabels } from './agent-labels.js'
+import { normalizeTheme } from './terminal-theme.js'
 
 const profileAgents = ['claude', 'codex']
 const historyTtl = 15_000
@@ -37,6 +38,7 @@ export function createWorkspace(ctx) {
   const terminals = new Map()
   const desktops = new Map()
   const views = new Map()
+  const noticeTimers = new Map()
   let originals = []
   const dirKey = agent => agent ? 'cwd:' + agent : 'cwd'
   let refreshPending = false
@@ -44,6 +46,7 @@ export function createWorkspace(ctx) {
   let state = {
     tabs: [], active: null, previous: previous(), cwd: read('cwd') || '',
     font: storedFont >= 9 && storedFont <= 22 ? storedFont : 14,
+    terminalTheme: normalizeTheme(read('terminal-theme-v1')),
     busy: false, history: [], agents: {}, agentList: [], errors: [], filters: initialFilters,
     sessionFlags: readFlags(read('session-flags-v1')), archived: [], sessionMenu: null, sessionFork: false,
     projects: readProjects(read('projects-v1')), menuOpen: false,
@@ -88,6 +91,20 @@ export function createWorkspace(ctx) {
       const renamed = tab => !tab.desktop && sessionIdentity(tab, true).key === key ? { ...tab, title: sessionFlags[key].title } : tab
       persist(state.tabs.map(renamed), state.active, state.previous.map(renamed))
     }
+  }
+  function tabNotice(id, text, error = false) {
+    clearTimeout(noticeTimers.get(id))
+    noticeTimers.delete(id)
+    if (!terminals.has(id)) return
+    if (!text) {
+      patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: null } : t) })
+      return
+    }
+    patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: { text, error } } : t) })
+    noticeTimers.set(id, setTimeout(() => {
+      noticeTimers.delete(id)
+      if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: null } : t) })
+    }, error ? 6000 : 3500))
   }
   function markRead(item, tab) {
     const { key } = sessionIdentity(item, tab)
@@ -140,7 +157,12 @@ export function createWorkspace(ctx) {
     }
     if (resumeId) markRead({ agent, id: resumeId }, false)
     const tab = { id, agent, cwd, resumeId, forkSource, title: label, status: 'starting', profileId, profileName: profile?.name }
-    const terminal = createTerminal(tab, state.font, (status, message) => {
+    const terminal = createTerminal(tab, {
+      font: state.font,
+      theme: state.terminalTheme,
+      saveImage: payload => api('saveImage', payload),
+      notice: (text, error) => tabNotice(id, text, error),
+    }, (status, message) => {
       if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message } : t) })
     })
     terminals.set(id, terminal)
@@ -155,6 +177,8 @@ export function createWorkspace(ctx) {
   function close(id) {
     desktops.get(id)?.dispose()
     desktops.delete(id)
+    clearTimeout(noticeTimers.get(id))
+    noticeTimers.delete(id)
     terminals.get(id)?.dispose()
     terminals.delete(id)
     const index = state.tabs.findIndex(t => t.id === id)
@@ -334,10 +358,18 @@ export function createWorkspace(ctx) {
       for (const terminal of terminals.values()) terminal.setFont(font)
       patch({ font })
     },
+    setTerminalTheme(value) {
+      const terminalTheme = normalizeTheme(value)
+      save('terminal-theme-v1', JSON.stringify(terminalTheme))
+      for (const terminal of terminals.values()) terminal.setTheme(terminalTheme)
+      patch({ terminalTheme })
+    },
     dispose() {
       apps.dispose()
       for (const session of desktops.values()) session.dispose()
       desktops.clear()
+      for (const timer of noticeTimers.values()) clearTimeout(timer)
+      noticeTimers.clear()
       load++
       providerRequest++
       for (const terminal of terminals.values()) terminal.dispose()

@@ -18,6 +18,7 @@ import sessionStyles from './session-menu.css'
 import { sessionTrigger } from './session-menu.jsx'
 import { RightCanvas, canvasDefinition } from './app-canvas.jsx'
 import canvasStyles from './app-canvas.css'
+import { TerminalThemePicker } from './terminal-theme-picker.jsx'
 
 const PANEL_ID = 'agent-hangar'
 const statuses = { starting: '启动中', running: '运行中', reconnecting: '重连中', exited: '已退出', error: '连接失败', attached: '已停靠', hidden: '已收起', existing: '独立窗口', independent: '已分离', choices: '选择窗口', closing: '正在关闭' }
@@ -38,6 +39,9 @@ function Console({ workspace, tab, drawer }) {
       <i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span>
       {tab.profileName && <><span className="ah-cut" title={tab.profileName}>{tab.profileName}</span><span className="ah-divider">/</span></>}
       <span className="ah-cut" title={tab.cwd}>{tab.cwd}</span><span className="ah-space"/>
+      {tab.imageNotice && <span className="ah-image-notice" role="status" data-error={tab.imageNotice.error || undefined}
+        title={tab.imageNotice.text}>{tab.imageNotice.text}</span>}
+      <TerminalThemePicker workspace={workspace} preference={workspace.snapshot().terminalTheme}/>
       <Tool icon={Minus} label="缩小字号" disabled={workspace.snapshot().font <= 9} onClick={() => { workspace.setFont(workspace.snapshot().font - 1); terminal.focus() }}/>
       <button className="ah-font" title="重置字号" onClick={() => { workspace.setFont(14); terminal.focus() }}>{workspace.snapshot().font}</button>
       <Tool icon={Plus} label="放大字号" disabled={workspace.snapshot().font >= 22} onClick={() => { workspace.setFont(workspace.snapshot().font + 1); terminal.focus() }}/>

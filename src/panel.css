@@ -161,6 +161,25 @@
 .ah-status .ah-tool { height:23px; width:24px }
 .ah-status .ah-tool svg { width:14px }
 .ah-root .ah-font { padding:3px; font-variant-numeric:tabular-nums }
+.ah-theme-picker { position:relative; display:inline-flex; flex:none; min-width:0 }
+.ah-root .ah-theme-trigger { gap:4px; max-width:132px; color:var(--muted); font-size:11px }
+.ah-root .ah-theme-trigger:hover { color:var(--ink) }
+.ah-root .ah-theme-trigger svg:last-child { opacity:.6 }
+.ah-theme-menu { position:absolute; right:0; bottom:calc(100% + 8px); z-index:30; width:272px; max-height:min(70vh,430px); overflow:auto; padding:10px; background:var(--bg); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 26px #10162026; text-align:left; white-space:normal; color:var(--ink) }
+.ah-theme-presets { display:grid; grid-template-columns:1fr 1fr; gap:4px }
+.ah-root .ah-theme-presets button { display:flex; align-items:center; gap:7px; padding:5px 6px; font-size:12px; color:var(--ink); border-radius:6px; min-width:0 }
+.ah-root .ah-theme-presets button[aria-pressed=true] { background:var(--wash); color:var(--blue) }
+.ah-theme-swatch { flex:none; display:inline-grid; place-items:center; width:27px; height:20px; border-radius:4px; border:1px solid #0002; font:600 10px/1 Consolas, monospace }
+.ah-theme-auto { background:linear-gradient(135deg,#ffffff 50%,#1e1e1e 50%); color:#888 }
+.ah-theme-custom { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); display:grid; gap:8px }
+.ah-theme-colors { display:grid; grid-template-columns:1fr 1fr; gap:6px }
+.ah-theme-custom label { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:12px; color:var(--muted); margin:0 }
+.ah-root .ah-theme-custom input[type=color] { flex:none; width:32px; height:22px; padding:0; border:1px solid var(--line); border-radius:4px; background:var(--bg); cursor:pointer }
+.ah-theme-custom summary { cursor:pointer; font-size:12px; color:var(--muted); user-select:none }
+.ah-theme-ansi { display:grid; grid-template-columns:repeat(4,1fr); gap:7px 5px; margin-top:8px }
+.ah-theme-ansi label { flex-direction:column; gap:2px; font-size:10px }
+.ah-image-notice { max-width:210px; overflow:hidden; text-overflow:ellipsis; color:var(--muted) }
+.ah-image-notice[data-error=true] { color:var(--red) }
 .ah-divider { opacity:.5 }
 .ah-outcome { gap:12px; justify-content:space-between; padding:8px 14px; background:var(--quiet); overflow-wrap:anywhere; max-height:40%; overflow:auto }
 .ah-command { border:1px solid var(--line) !important; color:var(--ink) !important }

@@ -407,3 +407,20 @@ test('OpenCode sessions and transcripts are read from its SQLite database', asyn
   const detail = await call('session', { agent: 'opencode', path: 'ses_two' })
   assert.deepEqual(detail.messages.map(message => message.text), ['hello', 'world'])
 })
+
+test('terminal start forwards the resolved light/dark hint as COLORFGBG', async t => {
+  const { handles, call } = fixture(t)
+  await call('termStart', { agent: 'claude', clientId: 'theme-light', light: true })
+  await call('termStart', { agent: 'claude', clientId: 'theme-dark', light: false })
+  await call('termStart', { agent: 'claude', clientId: 'theme-default' })
+  assert.equal(handles[0].spec.env.COLORFGBG, '0;15')
+  assert.equal(handles[1].spec.env.COLORFGBG, '15;0')
+  assert.equal(handles[2].spec.env, undefined)
+  for (const [index, theme] of [[0, 'light'], [1, 'dark']]) {
+    const argv = handles[index].spec.argv
+    const at = argv.indexOf('--settings')
+    assert.ok(at > 0)
+    assert.equal(JSON.parse(await readFile(argv[at + 1], 'utf8')).theme, theme)
+  }
+  assert.equal(handles[2].spec.argv.includes('--settings'), false)
+})

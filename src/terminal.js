@@ -1,31 +1,49 @@
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { connect } from './connection.js'
+import { normalizeTheme, resolveTheme, isLightColor, oscColor } from './terminal-theme.js'
 
-function theme(host) {
-  const css = getComputedStyle(host)
-  const bg = css.backgroundColor
-  const [r, g, b] = bg.match(/[\d.]+/g)?.map(Number) || [255,255,255]
-  const light = r * .299 + g * .587 + b * .114 > 145
-  return {
-    background: bg, foreground: css.color, cursor: css.color, cursorAccent: bg,
-    selectionBackground: light ? '#bad8ff' : '#395582',
-    ...(light ? {
-      black: '#26272b', red: '#b42f39', green: '#117047', yellow: '#946100', blue: '#2053be',
-      magenta: '#923998', cyan: '#057384', white: '#616876', brightBlack: '#707885',
-      brightBlue: '#325fd0', brightCyan: '#08829a', brightGreen: '#0f875b',
-      brightMagenta: '#ae419c', brightRed: '#d33440', brightYellow: '#996300', brightWhite: '#32363f',
-    } : {}),
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+function imageFiles(transfer) {
+  const files = []
+  if (transfer?.files?.length) {
+    for (const file of transfer.files) if (file && /^image\//i.test(file.type)) files.push(file)
   }
+  if (!files.length && transfer?.items) {
+    for (const item of transfer.items) {
+      if (item?.kind === 'file' && /^image\//i.test(item.type)) {
+        const file = item.getAsFile()
+        if (file) files.push(file)
+      }
+    }
+  }
+  return files
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('无法读取剪贴板中的图片'))
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.readAsDataURL(file)
+  })
+}
+
+function quotePath(path) {
+  const text = String(path)
+  return /\s/.test(text) ? '"' + text.replace(/"/g, '') + '"' : text
 }
 
 // A detached xterm keeps the same buffer, scroll position and PTY while DSH replaces its main slot.
-export function createTerminal(tab, fontSize, update) {
+export function createTerminal(tab, options = {}, update = () => {}) {
+  const { font = 14, saveImage, notice } = options
+  let themePreference = normalizeTheme(options.theme)
   const element = document.createElement('div')
   element.className = 'ah-console'
   const term = new Terminal({
     fontFamily: '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace',
-    fontSize, lineHeight: 1.16, scrollback: 8000, cursorBlink: true, cursorStyle: 'bar',
+    fontSize: font, lineHeight: 1.16, scrollback: 8000, cursorBlink: true, cursorStyle: 'bar',
     minimumContrastRatio: 4.5, scrollOnUserInput: true, allowTransparency: false,
   })
   const fit = new FitAddon()
@@ -54,12 +72,69 @@ export function createTerminal(tab, fontSize, update) {
       if (!forwarded && !disposed) term.input(data, true)
     })
   }
+  function currentTheme() {
+    if (!element.isConnected) return resolveTheme(themePreference, null)
+    const css = getComputedStyle(element)
+    return resolveTheme(themePreference, { background: css.backgroundColor, color: css.color })
+  }
+  async function pasteImages(files) {
+    if (!files.length) return
+    if (typeof saveImage !== 'function') {
+      notice?.('当前宿主尚不支持粘贴图片，请刷新或重启 DSH 后重试', true)
+      return
+    }
+    for (const file of files) {
+      if (file.size > MAX_IMAGE_BYTES) {
+        notice?.('图片超过 20 MB，无法粘贴', true)
+        continue
+      }
+      notice?.('正在粘贴图片…')
+      try {
+        const data = await fileToDataUrl(file)
+        const saved = await saveImage({ data, name: file.name || '' })
+        if (disposed) return
+        if (!saved?.path) throw new Error('宿主未返回图片路径')
+        if (!connection) resize()
+        if (!connection) throw new Error('终端尚未就绪，请稍后再试')
+        term.focus()
+        connection.input(quotePath(saved.path) + ' ')
+        notice?.('已粘贴图片：' + saved.path)
+      } catch (error) {
+        if (disposed) return
+        const message = /unknown method/i.test(error?.message || '')
+          ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(error?.message || error)
+        notice?.('图片粘贴失败：' + message, true)
+      }
+    }
+  }
+  const onPaste = event => {
+    const files = imageFiles(event.clipboardData)
+    if (!files.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    void pasteImages(files)
+  }
+  const onDragOver = event => {
+    if (!event.dataTransfer?.types?.includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+  const onDrop = event => {
+    const files = imageFiles(event.dataTransfer)
+    if (!files.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    void pasteImages(files)
+  }
   element.addEventListener('input', ime)
+  element.addEventListener('paste', onPaste, true)
+  element.addEventListener('dragover', onDragOver)
+  element.addEventListener('drop', onDrop)
   term.onResize(({ cols, rows }) => connection?.resize(cols, rows))
   function resize() {
     if (disposed || !element.isConnected || element.clientWidth < 40 || element.clientHeight < 35) return
     if (!opened) {
-      term.options.theme = theme(element)
+      term.options.theme = currentTheme()
       term.open(element)
       opened = true
     }
@@ -70,7 +145,8 @@ export function createTerminal(tab, fontSize, update) {
     if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows)
     if (!connection) {
       const { agent, cwd, resumeId, id, profileId, forkSource } = tab
-      connection = connect({ agent, cwd, resumeId: forkSource || resumeId, fork: !!forkSource, profileId, clientId: id, cols: term.cols, rows: term.rows },
+      const light = isLightColor(currentTheme().background)
+      connection = connect({ agent, cwd, resumeId: forkSource || resumeId, fork: !!forkSource, profileId, clientId: id, cols: term.cols, rows: term.rows, light },
         data => term.write(data), (status, message) => {
           term.options.disableStdin = status === 'exited' || status === 'error'
           update(status, message)
@@ -81,9 +157,22 @@ export function createTerminal(tab, fontSize, update) {
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(resize)
   }
+  // Answer OSC 10/11/12 color queries so TUIs (Claude Code / Codex) can follow
+  // the terminal's real light/dark surface instead of assuming dark.
+  if (term.parser?.registerOscHandler) {
+    for (const code of [10, 11, 12]) {
+      term.parser.registerOscHandler(code, data => {
+        if (String(data).trim() !== '?') return false
+        const colors = currentTheme()
+        const color = code === 10 ? colors.foreground : code === 11 ? colors.background : colors.cursor || colors.foreground
+        connection?.input(`\x1b]${code};${oscColor(color, code === 11 ? [255, 255, 255] : [0, 0, 0])}\x07`)
+        return true
+      })
+    }
+  }
   const observer = new ResizeObserver(schedule)
   const colors = new MutationObserver(() => {
-    if (opened && element.isConnected) term.options.theme = theme(element)
+    if (opened && element.isConnected) term.options.theme = currentTheme()
   })
   function detach() {
     observer.disconnect()
@@ -97,7 +186,7 @@ export function createTerminal(tab, fontSize, update) {
       host.appendChild(element)
       observer.observe(element)
       colors.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
-      if (opened) term.options.theme = theme(element)
+      if (opened) term.options.theme = currentTheme()
       resize()
       if (opened) term.focus()
       document.fonts.ready.then(() => { if (!disposed && element.isConnected) schedule() })
@@ -105,8 +194,16 @@ export function createTerminal(tab, fontSize, update) {
     },
     focus() { if (opened && element.isConnected) term.focus() },
     setFont(size) { term.options.fontSize = size; schedule() },
+    setTheme(preference) {
+      themePreference = normalizeTheme(preference)
+      if (opened) term.options.theme = currentTheme()
+    },
     dispose() {
       disposed = true
+      element.removeEventListener('input', ime)
+      element.removeEventListener('paste', onPaste, true)
+      element.removeEventListener('dragover', onDragOver)
+      element.removeEventListener('drop', onDrop)
       detach()
       connection?.close()
       term.dispose()
