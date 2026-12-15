@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Archive, ChevronDown, Pin, Plus, RefreshCw } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
 import { directory, groupHistory } from './native-workspace.js'
-import { sessionRows } from './session-state.js'
+import { sessionIdentity, sessionRows } from './session-state.js'
 import { SessionMenu, sessionTrigger } from './session-menu.jsx'
 
 // 0.3.0-rc.1 has a native project header, but no slot for third-party child rows.
@@ -100,6 +100,11 @@ function AgentLaunchMenu({ workspace, state, project, agent, canOpen }) {
 function ProjectSessions({ workspace, id, project, items, tabs, state }) {
   const [count, setCount] = useState(5)
   const [showArchived, setShowArchived] = useState(false)
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState(() => new Set())
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [busyAction, setBusyAction] = useState(false)
+  const [notice, setNotice] = useState('')
   const { ctx } = workspace
   const agent = state.filters.provider
   const access = useMemo(() => id ? ctx.remoteAccess.source('workspace', id, 'session/create') : null, [ctx, id])
@@ -109,17 +114,48 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
   const label = labels[agent] || '智能体'
   if (!id && !items.length && !tabs.length) return null
   const { visible, archived } = sessionRows(items, tabs, state.sessionFlags)
+  function exitSelect() { setSelecting(false); setPicked(new Set()); setConfirmDelete(false) }
+  function toggleRow(key) {
+    setPicked(previous => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key); else next.add(key)
+      return next
+    })
+    setConfirmDelete(false)
+  }
+  function runBatch(changes) {
+    if (!picked.size) return
+    workspace.batchSessions([...picked], changes)
+    setNotice('已处理 ' + picked.size + ' 条会话')
+    exitSelect()
+  }
+  async function runDelete() {
+    if (!picked.size || busyAction) return
+    setBusyAction(true)
+    try {
+      const chosen = items.filter(item => picked.has(sessionIdentity(item).key))
+      const result = await workspace.deleteSessions(chosen)
+      if (result.errors?.length) setNotice(result.errors.join('；'))
+      else { setNotice('已删除 ' + result.deleted + ' 条会话'); exitSelect() }
+    } finally { setBusyAction(false); setConfirmDelete(false) }
+  }
   const renderRow = ({ item, tab, key, flags }) => {
     const available = tab || state.agents[item.agent] !== false
     const title = labels[item.agent] + ' · ' + item.title
+    const checked = !tab && selecting && picked.has(key)
+    const selectable = !tab && selecting
     return <button type="button" className="ah-native-item" key={key} data-unread={!!flags.unread}
-      title={title + '\n' + item.cwd} aria-disabled={!available} aria-pressed={tab ? state.active === item.id : undefined}
-      {...sessionTrigger(workspace, item, tab, canOpen)}
+      data-selected={checked || undefined} title={title + '\n' + item.cwd} aria-disabled={!available}
+      aria-pressed={selectable ? checked : tab ? state.active === item.id : undefined}
+      {...(selecting ? {} : sessionTrigger(workspace, item, tab, canOpen))}
       onClick={() => {
+        if (selectable) return toggleRow(key)
+        if (selecting) return
         if (!canOpen() || !available) return
         if (tab) workspace.showTab(item.id)
         else workspace.startInProject(item.agent, item.cwd, item)
       }}>
+      {selectable && <span className="ah-check" data-checked={checked || undefined} aria-hidden="true">{checked ? '✓' : ''}</span>}
       <Brand agent={item.agent} size={16}/><span>{item.title}</span>
       {flags.pinned && <Pin size={12} className="ah-native-pin" aria-label="已置顶"/>}
       {flags.unread && <i className="ah-native-unread" aria-label="未读"/>}
@@ -131,8 +167,19 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
       <span>{label}</span>
       <button type="button" title="刷新智能体会话" aria-label="刷新智能体会话" disabled={state.busy}
         onClick={() => workspace.refresh(true)}><RefreshCw size={12}/></button>
+      {(visible.length + archived.length) > 0 && <button type="button" className="ah-native-select-toggle"
+        aria-pressed={selecting} title={selecting ? '完成多选' : '多选会话'} onClick={() => selecting ? exitSelect() : setSelecting(true)}>{selecting ? '完成' : '多选'}</button>}
       {id && <AgentLaunchMenu workspace={workspace} state={state} project={project} agent={agent} canOpen={canOpen}/>}
     </div>
+    {selecting && <div className="ah-native-batch">
+      <span>已选 {picked.size}</span>
+      <button type="button" disabled={!picked.size || busyAction} onClick={() => runBatch({ archived: true })}>归档</button>
+      <button type="button" disabled={!picked.size || busyAction} onClick={() => runBatch({ pinned: true })}>置顶</button>
+      <button type="button" className="danger" disabled={!picked.size || busyAction}
+        onClick={() => confirmDelete ? void runDelete() : setConfirmDelete(true)}>{confirmDelete ? '确认删除 ' + picked.size : '删除'}</button>
+      {confirmDelete && <button type="button" onClick={() => setConfirmDelete(false)}>取消</button>}
+    </div>}
+    {notice && <div className="ah-native-notice" role="status">{notice}</div>}
     {visible.slice(0, count).map(renderRow)}
     {visible.length > count && <button type="button" className="ah-native-more" onClick={() => setCount(n => n + 10)}>
       <ChevronDown size={12}/>另有 {visible.length - count} 条</button>}
