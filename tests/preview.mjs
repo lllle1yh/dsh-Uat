@@ -7,7 +7,7 @@ const shell = await build({
   entryPoints: ['preview.jsx'], bundle: true, write: false, platform: 'browser',
   define: { 'process.env.NODE_ENV': '"development"' },
 })
-const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A2Hub · 本地回显预览</title><style>body{margin:0}#app{display:flex;flex-direction:column;height:100dvh}html.dark{--dsw-alias-bg-base:#1e2024;--dsw-alias-label-primary:#e4e6eb;--dsw-alias-label-secondary:#acb2bf;--dsw-alias-border-l1:#383b43;--dsw-alias-brand-primary:#91b3ff}</style><div id="app"></div><script src="/preview.js"></script><script src="/client.js"></script></html>'
+const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>dsh-Uat · 本地回显预览</title><style>body{margin:0}#app{display:flex;flex-direction:column;height:100dvh}html.dark{--dsw-alias-bg-base:#1e2024;--dsw-alias-label-primary:#e4e6eb;--dsw-alias-label-secondary:#acb2bf;--dsw-alias-border-l1:#383b43;--dsw-alias-brand-primary:#91b3ff}</style><div id="app"></div><script src="/preview.js"></script><script src="/client.js"></script></html>'
 const demoStyle = `<style>
 .demo-workspace { margin:20px 8px; font:13px/1.6 "Microsoft YaHei UI",sans-serif }
 .demo-workspace [role=treeitem],.demo-session { display:flex; align-items:center; justify-content:space-between; padding:4px 0 4px 8px; cursor:pointer }

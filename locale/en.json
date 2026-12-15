@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "A2Hub",
-    "description": "Manage local CLI sessions, terminals and native Windows apps by project in DeepSeek Harness."
+    "title": "dsh-Uat",
+    "description": "Unified Agent Terminal for DeepSeek Harness: manage local CLI agent terminals and sessions in DSH."
   }
 }

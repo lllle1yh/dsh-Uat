@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "A2Hub",
-    "description": "在 DSH 中按项目管理本地智能体会话、终端与常用 Windows 应用。"
+    "title": "dsh-Uat",
+    "description": "在 DSH 中统一管理本机智能体终端：Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi 等。"
   }
 }

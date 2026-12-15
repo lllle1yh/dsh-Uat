@@ -23,11 +23,11 @@
  * never takes the host down.
  */
 
-import { mkdir, mkdtemp, open, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { listProfiles, profileOptions } from './src/cc-switch.js'
 import { providers, changeProvider, localOptions } from './src/providers.js'
@@ -476,6 +476,27 @@ async function readSession(args) {
     title: messages.find((message) => message.role === 'user')?.text ?? '',
     messages: messages.slice(-400),
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Session deletion                                                    */
+/* ------------------------------------------------------------------ */
+
+async function deleteSession(args) {
+  const agent = args?.agent
+  if (agent !== 'claude' && agent !== 'codex') throw new Error('仅支持删除本机 Claude Code / Codex 会话')
+  const file = typeof args?.path === 'string' ? args.path : ''
+  const root = agent === 'claude' ? CLAUDE_ROOT : CODEX_ROOT
+  const target = resolve(file)
+  const rel = file ? relative(resolve(root), target) : ''
+  if (!rel || rel.startsWith('..') || rel.includes(':')) throw new Error('会话路径无效')
+  const info = await stat(target).catch(() => null)
+  if (!info?.isFile() || !target.toLowerCase().endsWith('.jsonl')) throw new Error('会话文件不存在或已删除')
+  const trash = join(homedir(), '.dsh', 'agent-hangar', 'trash')
+  await mkdir(trash, { recursive: true, mode: 0o700 })
+  const destination = join(trash, `${agent}-${Date.now()}-${basename(target)}`)
+  try { await rename(target, destination) } catch { await unlink(target) }
+  return { deleted: true }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1094,6 +1115,8 @@ async function dispatch(state, ctx, body, res) {
       return { agents: await agentList(), providerApi: 1, softwareApi: 1, desktopApi: 3, libraryApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
     case 'saveImage':
       return saveImage(args)
+    case 'deleteSession':
+      return deleteSession(args)
     case 'saveAgent':
       return saveCustomAgent(args)
     case 'deleteAgent':

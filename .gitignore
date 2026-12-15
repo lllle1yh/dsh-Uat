@@ -30,3 +30,8 @@ agents-v1.json
 *.local.*
 .DS_Store
 Thumbs.db
+
+# Local agent collaboration notes (not published)
+AGENTS.md
+AGENT.md
+CLAUDE.md

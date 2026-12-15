@@ -32,7 +32,10 @@ function previous() {
   } catch { return [] }
 }
 
-export function createWorkspace(ctx) {
+export function createWorkspace(ctx, options = {}) {
+  const openView = typeof options.openView === 'function' ? options.openView : () => {}
+  const openConversation = typeof options.openConversation === 'function' ? options.openConversation : () => {}
+  const setShortcuts = typeof options.setShortcuts === 'function' ? options.setShortcuts : () => {}
   const storedFont = Number(read('font'))
   const listeners = new Set()
   const terminals = new Map()
@@ -43,8 +46,13 @@ export function createWorkspace(ctx) {
   const dirKey = agent => agent ? 'cwd:' + agent : 'cwd'
   let refreshPending = false
   let load = 0, freshUntil = 0, menuLoadUntil = 0
+  let initialQuick = ['claude', 'codex', 'opencode']
+  try {
+    const parsed = JSON.parse(read('quick-agents-v1'))
+    if (Array.isArray(parsed)) initialQuick = parsed.filter(id => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)).slice(0, 12)
+  } catch { /* use defaults */ }
   let state = {
-    tabs: [], active: null, previous: previous(), cwd: read('cwd') || '',
+    tabs: [], active: null, dshView: 'chat', quickAgents: initialQuick, previous: previous(), cwd: read('cwd') || '',
     font: storedFont >= 9 && storedFont <= 22 ? storedFont : 14,
     terminalTheme: normalizeTheme(read('terminal-theme-v1')),
     busy: false, history: [], agents: {}, agentList: [], errors: [], filters: initialFilters,
@@ -57,6 +65,14 @@ export function createWorkspace(ctx) {
     if (data.choices) save('choices-v1', JSON.stringify(data.choices))
     state = { ...state, ...data }
     for (const notify of listeners) notify()
+  }
+  function showAgentView() {
+    if (state.dshView !== 'agent') patch({ dshView: 'agent' })
+    openView()
+  }
+  function showConversationView() {
+    if (state.dshView !== 'chat') patch({ dshView: 'chat' })
+    openConversation()
   }
   function persist(tabs, active, previous = state.previous) {
     const saved = [...tabs.filter(tab => !tab.desktop), ...previous].map(({ agent, cwd, title, resumeId }) => ({ agent, cwd, title, resumeId }))
@@ -118,7 +134,7 @@ export function createWorkspace(ctx) {
   }
   function showDesktop(app, name) {
     if (!Object.hasOwn(desktopApps, app) && !(typeof app === 'string' && /^app:[0-9a-f]{64}$/.test(app) && typeof name === 'string' && name.trim())) return
-    ctx.layout.selectPanel('agent-hangar')
+    showAgentView()
     const existing = state.tabs.find(tab => tab.desktop === app)
     if (existing) return select(existing.id)
     const id = crypto.randomUUID()
@@ -161,6 +177,7 @@ export function createWorkspace(ctx) {
       font: state.font,
       theme: state.terminalTheme,
       saveImage: payload => api('saveImage', payload),
+      setShortcuts,
       notice: (text, error) => tabNotice(id, text, error),
     }, (status, message) => {
       if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message } : t) })
@@ -269,7 +286,7 @@ export function createWorkspace(ctx) {
     setSessionMenu(sessionMenu) { patch({ sessionMenu }) },
     forkSession(item, id) {
       if (!id || !(state.sessionFork === true || state.sessionFork[item.agent]) || state.agents[item.agent] !== true) return
-      ctx.layout.selectPanel('agent-hangar')
+      showAgentView()
       open({ agent: item.agent, cwd: item.cwd, title: item.title + ' · 分叉', forkSource: id })
     },
     desktop: id => desktops.get(id),
@@ -313,31 +330,88 @@ export function createWorkspace(ctx) {
     },
     toggleMenu() { patch({ menuOpen: !state.menuOpen }) },
     startInProject(agent, cwd, item) {
-      ctx.layout.selectPanel('agent-hangar')
+      showAgentView()
       open({ agent, cwd, title: item?.title, resumeId: item?.id })
     },
     showTab(id) {
-      ctx.layout.selectPanel('agent-hangar')
+      showAgentView()
       select(id)
     },
     showProject(agent, cwd) {
       rememberProject(agent, cwd)
       patch({ active: null, cwd, filters: { ...initialFilters, provider: state.filters.provider, local: true } })
-      ctx.layout.selectPanel('agent-hangar')
+      showAgentView()
     },
     showLauncher() {
       patch({ active: null })
-      ctx.layout.selectPanel('agent-hangar')
+      showAgentView()
     },
     showProvider(provider) {
       patch({ active: null, ...changeView(provider) })
-      ctx.layout.selectPanel('agent-hangar')
+      showAgentView()
     },
     filter(changes) {
       patch({ filters: { ...(changes ? state.filters : initialFilters), ...changes, provider: state.filters.provider } })
     },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
     snapshot: () => state,
+    setQuickAgents(ids) {
+      const list = Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)))].slice(0, 12) : []
+      save('quick-agents-v1', JSON.stringify(list))
+      patch({ quickAgents: list })
+    },
+    toggleQuickAgent(id) {
+      if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) return
+      const current = state.quickAgents || []
+      const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id].slice(0, 12)
+      this.setQuickAgents(next)
+    },
+    batchSessions(keys, changes) {
+      const targets = new Set(keys)
+      let sessionFlags = { ...state.sessionFlags }
+      for (const key of targets) sessionFlags = updateFlags(sessionFlags, key, changes)
+      const persistent = Object.fromEntries(Object.entries(sessionFlags).filter(([id]) => !id.startsWith('tab:')))
+      save('session-flags-v1', JSON.stringify(persistent))
+      patch({ sessionFlags, ...projectHistory(originals, sessionFlags) })
+    },
+    async deleteSessions(items) {
+      const errors = []
+      const deleted = []
+      for (const item of items || []) {
+        if (!item?.path) { errors.push((item?.title || item?.id || '会话') + '：缺少本地会话文件'); continue }
+        try {
+          await api('deleteSession', { agent: item.agent, path: item.path })
+          deleted.push(item)
+        } catch (error) {
+          errors.push((item.title || item.id || '会话') + '：' + error.message)
+        }
+      }
+      if (deleted.length) {
+        const keys = new Set(deleted.map(item => item.agent + ':' + item.id))
+        const sessionFlags = { ...state.sessionFlags }
+        for (const key of keys) delete sessionFlags[key]
+        const persistent = Object.fromEntries(Object.entries(sessionFlags).filter(([id]) => !id.startsWith('tab:')))
+        save('session-flags-v1', JSON.stringify(persistent))
+        originals = originals.filter(item => !keys.has(item.agent + ':' + item.id))
+        freshUntil = 0
+        patch({ sessionFlags, ...projectHistory(originals, sessionFlags) })
+        await refresh(true)
+      }
+      return { deleted: deleted.length, errors }
+    },
+    setDshView(view) { if ((view === 'agent' || view === 'chat') && state.dshView !== view) patch({ dshView: view }) },
+    openConversationView() { showConversationView() },
+    openAgentView(tabId) {
+      if (tabId) select(tabId)
+      showAgentView()
+    },
+    bindConversation(sessionId, cwd) {
+      if (typeof cwd !== 'string' || !cwd.trim()) return
+      const path = cwd.trim()
+      if (path === state.cwd) return
+      save(dirKey(state.filters.provider), path)
+      patch({ cwd: path })
+    },
     terminal: id => terminals.get(id),
     async saveAgent(input) {
       const saved = await api('saveAgent', input)

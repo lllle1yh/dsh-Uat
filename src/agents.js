@@ -29,8 +29,16 @@ export const builtinAgents = Object.freeze([
     resume: ['--session', '{id}'], fork: ['--session', '{id}', '--fork'],
   },
   {
-    id: 'gemini', label: 'Gemini CLI', command: 'gemini', npm: '@google/gemini-cli',
-    homepage: 'https://github.com/google-gemini/gemini-cli', sessions: null,
+    id: 'kimi', label: 'Kimi Code', command: 'kimi', npm: '@moonshot-ai/kimi-code',
+    homepage: 'https://github.com/MoonshotAI/kimi-code', sessions: null,
+  },
+  {
+    id: 'zcode', label: 'ZCode', command: 'zcode', npm: 'zcode-app-cli',
+    homepage: 'https://github.com/zai-org/ZCode', sessions: null,
+  },
+  {
+    id: 'pi', label: 'Pi', command: 'pi', npm: '@mariozechner/pi-coding-agent',
+    homepage: 'https://pi.dev', sessions: null,
   },
   {
     id: 'qwen', label: 'Qwen Code', command: 'qwen', npm: '@qwen-code/qwen-code',

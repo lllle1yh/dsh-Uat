@@ -342,7 +342,7 @@ test('custom agents are detected, launched with tokens and removed; built-in cat
   const listed = await call('agents')
   assert.equal(listed.agentApi, 1)
   const ids = listed.agents.map(agent => agent.id)
-  for (const id of ['claude', 'codex', 'opencode', 'gemini', 'qwen', 'copilot', 'amp']) {
+  for (const id of ['claude', 'codex', 'opencode', 'kimi', 'zcode', 'pi', 'qwen', 'copilot', 'amp']) {
     assert.ok(ids.includes(id), id)
   }
   assert.equal(listed.agents.find(agent => agent.id === 'opencode').sessions, true)

@@ -3,7 +3,6 @@ import { ArrowUpRight, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Gri
 import { Brand, labels } from './brand.jsx'
 import { basename } from './workspace.js'
 import { keyOf, recentGroups } from './projects.js'
-import { Canvas } from './app-canvas.jsx'
 
 const fallbackAgents = [
   { id: 'claude', label: 'Claude Code', sessions: true, installable: true },
@@ -63,7 +62,7 @@ function ProjectPicker({ workspace, cwd }) {
   </div>
 }
 
-function Group({ items, selected, workspace, onOpen, agents, searching, duplicate, sort, expanded }) {
+function Group({ items, selected, workspace, onOpen, agents, searching, duplicate, sort, expanded, selecting, picked, toggle }) {
   const [showAll, setShowAll] = useState(false)
   const { cwd, project } = items[0]
   const key = keyOf(cwd)
@@ -84,12 +83,16 @@ function Group({ items, selected, workspace, onOpen, agents, searching, duplicat
     {(searching || expanded) && visible.map(item => {
       const available = agents[item.agent] !== false && item.cwd
       const tip = !item.cwd ? '缺少原始工作目录' : !available ? labels[item.agent] + ' 未安装' : labels[item.agent] + ' · ' + item.title
-      return <button className="ah-record" key={item.agent + item.id} title={tip} aria-label={labels[item.agent] + ' · ' + item.title} disabled={!available}
-        {...sessionTrigger(workspace, item)}
-        onClick={() => onOpen({ ...item, resumeId: item.id })}>
+      const key = item.agent + ':' + item.id
+      const checked = selecting && picked.has(key)
+      return <button className="ah-record" key={key} title={tip} aria-label={labels[item.agent] + ' · ' + item.title}
+        disabled={!selecting && !available} aria-pressed={selecting ? checked : undefined} data-selected={checked || undefined}
+        {...(selecting ? {} : sessionTrigger(workspace, item))}
+        onClick={() => selecting ? toggle(item) : onOpen({ ...item, resumeId: item.id })}>
+        {selecting && <span className="ah-check" data-checked={checked || undefined} aria-hidden="true">{checked ? '✓' : ''}</span>}
         <Brand agent={item.agent} size={21}/><span className="ah-cut">{item.title}</span>
         <span className="ah-agent-label">{labels[item.agent]}</span><time>{age(item.updatedAt)}</time>
-        <ArrowUpRight size={15} className="ah-enter"/>
+        {!selecting && <ArrowUpRight size={15} className="ah-enter"/>}
       </button>
     })}
     {expanded && items.length > visible.length &&
@@ -130,6 +133,37 @@ export function Launcher({ workspace, state, open, drawer }) {
   const search = useRef(null)
   const drag = useRef(null)
   const [drop, setDrop] = useState(null)
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState(() => new Set())
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  function exitSelect() { setSelecting(false); setPicked(new Set()); setConfirmDelete(false) }
+  function toggleItem(item) {
+    const key = item.agent + ':' + item.id
+    setPicked(previous => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key); else next.add(key)
+      return next
+    })
+    setConfirmDelete(false)
+  }
+  function runBatch(changes) {
+    if (!picked.size) return
+    workspace.batchSessions([...picked], changes)
+    setNotice('已处理 ' + picked.size + ' 条会话')
+    exitSelect()
+  }
+  async function runDelete() {
+    if (!picked.size || batchBusy) return
+    setBatchBusy(true)
+    try {
+      const items = history.filter(item => picked.has(item.agent + ':' + item.id))
+      const result = await workspace.deleteSessions(items)
+      if (result.errors?.length) setNotice(result.errors.join('；'))
+      else { setNotice('已删除 ' + result.deleted + ' 条会话'); exitSelect() }
+    } finally { setBatchBusy(false); setConfirmDelete(false) }
+  }
   const available = agentList.filter(agent => agent.available !== false)
   const { order, expanded } = state.projects
   const groups = useMemo(() => recentGroups(history, { query, provider, cwd, local, named }, order),
@@ -237,7 +271,6 @@ export function Launcher({ workspace, state, open, drawer }) {
       })}
     </div>
     {state.profileError && <div className="ah-profile-error" role="alert">{state.profileError}</div>}
-    {!drawer && <Canvas workspace={workspace}/>}
     {previousTabs.length > 0 && <div className="ah-previous">
       <div className="ah-section"><History size={15}/>上次打开<span className="ah-space"/>
       <Tool label="清除上次打开列表" icon={X} onClick={() => workspace.forget(provider)}/></div>
@@ -248,8 +281,18 @@ export function Launcher({ workspace, state, open, drawer }) {
       </button>)}
     </div>}
     <div className="ah-section">最近会话<span className="ah-space"/>
+      {history.length > 0 && <button type="button" className="ah-link" onClick={() => selecting ? exitSelect() : setSelecting(true)}>{selecting ? '完成' : '多选'}</button>}
       <Tool icon={RefreshCw} label="刷新会话" disabled={busy} className={busy ? 'ah-refreshing' : ''} onClick={() => workspace.refresh(true)}/>
     </div>
+    {selecting && <div className="ah-batch-bar">
+      <span>已选 {picked.size} 项</span><span className="ah-space"/>
+      <button type="button" className="ah-link" disabled={!picked.size || batchBusy} onClick={() => runBatch({ archived: true })}>归档</button>
+      <button type="button" className="ah-link" disabled={!picked.size || batchBusy} onClick={() => runBatch({ pinned: true })}>置顶</button>
+      <button type="button" className="ah-link ah-danger-link" disabled={!picked.size || batchBusy}
+        onClick={() => confirmDelete ? void runDelete() : setConfirmDelete(true)}>{confirmDelete ? '确认删除 ' + picked.size + ' 项' : '删除'}</button>
+      {confirmDelete && <button type="button" className="ah-link" onClick={() => setConfirmDelete(false)}>取消</button>}
+    </div>}
+    {notice && <div className="ah-batch-note" role="status">{notice}</div>}
     <div className="ah-filters">
       <div className="ah-query"><Search size={15}/>
         <input ref={search} type="text" aria-label="搜索会话或项目" placeholder="搜索会话或项目" value={query}
@@ -264,7 +307,8 @@ export function Launcher({ workspace, state, open, drawer }) {
     {errors.map((error, i) => <div className="ah-error" key={i} role="alert">{error}</div>)}
     {groups.map(([key, items], i) => <Group key={key} items={items} agents={agents} selected={key === keyOf(cwd)}
       expanded={expanded.includes(key)} sort={searching ? null : sortProps(key, i)}
-      searching={searching} workspace={workspace} onOpen={open} duplicate={names.indexOf(names[i]) !== names.lastIndexOf(names[i])}/>)}
+      searching={searching} workspace={workspace} onOpen={open} duplicate={names.indexOf(names[i]) !== names.lastIndexOf(names[i])}
+      selecting={selecting} picked={picked} toggle={toggleItem}/>)}
     {!groups.length && <div role="status" className="ah-empty">{busy ? '正在读取会话…' : query || named || local ? '没有符合条件的会话' : errors.length ? '会话加载失败' : '暂无本地会话'}
       {!busy && (query || named || local) && <button className="ah-link" onClick={() => workspace.filter()}>清除筛选</button>}
     </div>}

@@ -18,7 +18,7 @@ const { default: pkg } = await import('../package.json', { with: { type:'json' }
 const archive = join(dest, pkg.name.slice(1).replace('/','-') + '-' + pkg.version + '.tgz')
 run(['pack','--silent','--pack-destination',dest],cwd)
 assert.ok(existsSync(archive))
-copyFileSync(archive,join(dest,'A2Hub.tgz'))
+copyFileSync(archive,join(dest,'dsh-Uat.tgz'))
 copyFileSync(join(cwd,'scripts','install.mjs'),join(dest,'install.mjs'))
 copyFileSync(join(cwd,'README.md'),join(dest,'README.md'))
 const temp = mkdtempSync(join(tmpdir(),'a2hub-clean-'))
@@ -97,7 +97,7 @@ try {
   `],{cwd:base,env:isolated,stdio:'inherit',windowsHide:true,timeout:20000})
   if (process.platform === 'win32') {
     execFileSync('powershell.exe', ['-NoProfile','-NonInteractive','-Command',
-      "$ErrorActionPreference='Stop'\nCompress-Archive -LiteralPath 'A2Hub.tgz','install.mjs','README.md' -DestinationPath 'A2Hub-Windows.zip' -Force"],
+      "$ErrorActionPreference='Stop'\nCompress-Archive -LiteralPath 'dsh-Uat.tgz','install.mjs','README.md' -DestinationPath 'dsh-Uat-Windows.zip' -Force"],
       {cwd:dest,windowsHide:true,timeout:45000,stdio:'inherit'})
   }
   console.log('Offline installation, fresh profile, discovery and launch passed:',dest)

@@ -37,7 +37,7 @@ function quotePath(path) {
 
 // A detached xterm keeps the same buffer, scroll position and PTY while DSH replaces its main slot.
 export function createTerminal(tab, options = {}, update = () => {}) {
-  const { font = 14, saveImage, notice } = options
+  const { font = 14, saveImage, notice, setShortcuts } = options
   let themePreference = normalizeTheme(options.theme)
   const element = document.createElement('div')
   element.className = 'ah-console'
@@ -126,6 +126,10 @@ export function createTerminal(tab, options = {}, update = () => {}) {
     event.stopPropagation()
     void pasteImages(files)
   }
+  const onFocusIn = () => { try { setShortcuts?.(true) } catch { /* ignore */ } }
+  const onFocusOut = event => { if (!element.contains(event.relatedTarget)) { try { setShortcuts?.(false) } catch { /* ignore */ } } }
+  element.addEventListener('focusin', onFocusIn)
+  element.addEventListener('focusout', onFocusOut)
   element.addEventListener('input', ime)
   element.addEventListener('paste', onPaste, true)
   element.addEventListener('dragover', onDragOver)
@@ -179,6 +183,7 @@ export function createTerminal(tab, options = {}, update = () => {}) {
     colors.disconnect()
     cancelAnimationFrame(frame)
     if (opened) term.blur()
+    try { setShortcuts?.(false) } catch { /* ignore */ }
     element.remove()
   }
   return {
@@ -201,6 +206,8 @@ export function createTerminal(tab, options = {}, update = () => {}) {
     dispose() {
       disposed = true
       element.removeEventListener('input', ime)
+      element.removeEventListener('focusin', onFocusIn)
+      element.removeEventListener('focusout', onFocusOut)
       element.removeEventListener('paste', onPaste, true)
       element.removeEventListener('dragover', onDragOver)
       element.removeEventListener('drop', onDrop)

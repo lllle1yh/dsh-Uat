@@ -1,4 +1,4 @@
-.ah-root, .ah-entry, .ah-submenu, .ah-providers, .ah-native-sessions, .ah-app-center, .ah-right-canvas {
+.ah-root, .ah-entry, .ah-submenu, .ah-providers, .ah-native-sessions, .ah-app-center, .ah-right-canvas, .ah-unified-mount {
   --bg: var(--dsw-alias-bg-base, #fff);
   --ink: var(--dsw-alias-label-primary, #24272c);
   --muted: var(--dsw-alias-label-secondary, #69717d);
@@ -26,7 +26,7 @@
 .ah-session-action:hover { background:color-mix(in srgb, currentColor 8%, transparent) }
 .ah-cut { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .ah-space { flex:1 1 auto }
-.ah-brand { flex:none; display:inline-grid; place-items:center; background:white; border-radius:23%; box-shadow:inset 0 0 0 1px #1a283418 }
+.ah-brand { flex:none; display:inline-grid; place-items:center; background:transparent; border-radius:0; box-shadow:none; overflow:visible }
 .ah-root .ah-tool { width:29px; height:29px; justify-content:center; color:var(--muted); flex:none }
 .ah-root .ah-tool[aria-pressed=true] { background:var(--wash); color:var(--blue) }
 .ah-bar, .ah-heading, .ah-tabs, .ah-tab, .ah-section, .ah-group-top, .ah-status, .ah-outcome, .ah-query, .ah-path-edit, .ah-switch, .ah-toggles { display:flex; align-items:center; min-width:0 }
@@ -180,6 +180,10 @@
 .ah-theme-ansi label { flex-direction:column; gap:2px; font-size:10px }
 .ah-image-notice { max-width:210px; overflow:hidden; text-overflow:ellipsis; color:var(--muted) }
 .ah-image-notice[data-error=true] { color:var(--red) }
+
+/* Conversation view integration: the terminal tab owns the full DSH conversation area. */
+[data-conversation-content]:has([data-agent-hangar-view]) [data-conversation-region="composer"] { display:none !important }
+[data-conversation-content]:has([data-agent-hangar-view]) [data-conversation-scroll] { overflow:hidden }
 .ah-divider { opacity:.5 }
 .ah-outcome { gap:12px; justify-content:space-between; padding:8px 14px; background:var(--quiet); overflow-wrap:anywhere; max-height:40%; overflow:auto }
 .ah-command { border:1px solid var(--line) !important; color:var(--ink) !important }
@@ -231,3 +235,67 @@
 }
 .ah-launcher:not(.ah-drawer) { container:launch / inline-size }
 .ah-launch > .ah-cut { min-width:0; overflow:hidden; text-overflow:ellipsis }
+
+
+/* Unified main tab strip (DSH conversation + agent terminals) mounted in the native conversation header. */
+header:has(> .ah-unified-mount) > :has(> [data-conversation-tabs]) { display:none !important }
+.ah-unified-mount { grid-column:1 / -1; min-width:0; width:100%; margin-top:8px; padding-left:8px; box-sizing:border-box; }
+.ah-unified-tabs { display:flex; align-items:center; gap:8px; min-width:0; width:100%; min-height:32px; }
+.ah-unified-tablist { display:flex; align-items:center; gap:4px; min-width:0; flex:1; overflow-x:auto; scrollbar-width:none; }
+.ah-unified-tablist::-webkit-scrollbar { display:none }
+.ah-utab-wrap { display:flex; align-items:center; min-width:0; max-width:240px; border:1px solid transparent; border-radius:7px; flex:none; }
+.ah-utab-wrap[data-active=true] { background:var(--bg); border-color:var(--line); box-shadow:0 1px 2px #0001; }
+.ah-unified-tabs .ah-utab { display:flex; align-items:center; gap:6px; height:30px; padding:0 8px; border:0; background:transparent; color:var(--muted); font:inherit; font-size:12.5px; border-radius:7px; cursor:pointer; min-width:0; white-space:nowrap; }
+.ah-unified-tabs .ah-utab:hover { color:var(--ink); background:var(--hover); }
+.ah-unified-tabs .ah-utab[data-active=true] { color:var(--ink); font-weight:600; background:transparent; }
+.ah-unified-tabs .ah-utab[data-active=true]:hover { background:transparent; }
+.ah-unified-tabs .ah-utab-dsh { flex:none; border:1px solid transparent; }
+.ah-unified-tabs .ah-utab-dsh[data-active=true] { background:var(--bg); border-color:var(--line); box-shadow:0 1px 2px #0001; }
+.ah-utab-wrap .ah-utab { flex:1 1 auto; }
+.ah-utab-wrap .ah-cut { min-width:0; }
+.ah-utab-close { width:20px; height:20px; border:0; background:none; color:var(--muted); display:grid; place-items:center; border-radius:4px; cursor:pointer; margin-right:3px; flex:none; }
+.ah-utab-close:hover { background:var(--hover); color:var(--ink); }
+.ah-utab-add { width:26px; height:26px; flex:none; border:0; background:transparent; color:var(--muted); border-radius:6px; cursor:pointer; display:grid; place-items:center; font:inherit; }
+.ah-utab-add:hover { background:var(--hover); color:var(--ink); }
+.ah-ustate { width:6px; height:6px; border-radius:50%; background:#c4933c; flex:none; }
+.ah-ustate[data-state=running] { background:#289b70; }
+.ah-ustate[data-state=error] { background:var(--red); }
+.ah-ustate[data-state=exited] { background:var(--muted); }
+.ah-unified-actions { display:flex; align-items:center; gap:6px; flex:none; min-width:0; }
+.ah-unified-action { display:inline-flex; align-items:center; gap:5px; border:0; background:transparent; color:var(--muted); font:inherit; font-size:12px; padding:5px 8px; border-radius:6px; cursor:pointer; white-space:nowrap; }
+.ah-unified-action:hover:not(:disabled) { background:var(--hover); color:var(--ink); }
+.ah-unified-action:disabled { opacity:.5; cursor:default; }
+.ah-unified-msg { max-width:220px; font-size:11px; color:var(--muted); }
+.ah-udot { width:18px; height:18px; border-radius:5px; display:inline-grid; place-items:center; font-size:9px; font-weight:700; color:#fff; flex:none; }
+.ah-udot.dsh { background:var(--blue); }
+.ah-desktop-toolbar { position:absolute; top:8px; right:10px; z-index:3; display:flex; align-items:center; gap:6px; max-width:70%; }
+.ah-desktop-toolbar .ah-command { background:var(--bg); }
+.ah-desktop-toolbar [role=status] { font-size:11px; color:var(--muted); }
+
+.ah-dsh-logo { display:inline-grid; place-items:center; flex:none; color:var(--ink); }
+.ah-dsh-logo svg { display:block; }
+.ah-unified-tabs .ah-utab-dsh:not([data-active=true]) .ah-dsh-logo { color:var(--muted); }
+
+.ah-root .ah-check { flex:none; width:16px; height:16px; border-radius:4px; border:1px solid var(--line); background:var(--bg); display:inline-grid; place-items:center; font-size:11px; color:#fff; line-height:1; }
+.ah-root .ah-check[data-checked=true] { background:var(--blue); border-color:var(--blue); }
+.ah-record[data-selected=true] { background:var(--wash); }
+.ah-batch-bar { display:flex; align-items:center; gap:6px; padding:6px 10px; margin-bottom:10px; border:1px solid var(--line); border-radius:7px; background:var(--quiet); font-size:12px; color:var(--muted); }
+.ah-root .ah-batch-bar .ah-link { margin:0; padding:3px 6px; }
+.ah-root .ah-batch-bar .ah-link:disabled { opacity:.45; cursor:default; }
+.ah-root .ah-danger-link { color:var(--red); }
+.ah-batch-note { margin:-4px 0 10px; padding:4px 8px; font-size:12px; color:var(--red); }
+
+.ah-native-head { position: relative; }
+.ah-agent-launch { display:inline-flex; align-items:center; gap:1px; margin-left:2px; }
+.ah-agent-launch > button { padding:3px 4px; min-width:22px; justify-content:center; color:var(--muted); }
+.ah-agent-launch > button:hover { color:var(--ink); }
+.ah-agent-launch-more { gap:2px; font-size:10.5px; }
+.ah-agent-launch-more span { line-height:1; }
+.ah-agent-picker { position:absolute; right:0; top:calc(100% + 4px); z-index:30; min-width:196px; max-height:300px; overflow:auto; padding:6px; background:var(--bg); border:1px solid var(--line); border-radius:9px; box-shadow:0 10px 26px #10162026; text-align:left; white-space:normal; }
+.ah-agent-pick-row { display:flex; align-items:center; gap:2px; }
+.ah-agent-pick-row > button:first-child { flex:1; display:flex; align-items:center; gap:7px; padding:5px 6px; font-size:12px; color:var(--ink); text-align:left; border-radius:5px; }
+.ah-agent-pick-row > button:first-child:hover { background:var(--hover); }
+.ah-agent-pick-row .ah-agent-pin { flex:none; width:24px; height:24px; padding:0; justify-content:center; color:var(--muted); font-size:13px; border-radius:5px; }
+.ah-agent-pick-row .ah-agent-pin:hover { background:var(--hover); }
+.ah-agent-pick-row .ah-agent-pin[aria-pressed=true] { color:#d08a1e; }
+.ah-agent-pick-hint { padding:6px 6px 2px; margin-top:4px; border-top:1px solid var(--line); font-size:10.5px; color:var(--muted); }

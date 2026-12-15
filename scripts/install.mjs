@@ -1,4 +1,4 @@
-// Run next to the verified A2Hub .tgz. No build tools, git checkout or network required.
+// Run next to the verified dsh-Uat .tgz. No build tools, git checkout or network required.
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
   renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -12,10 +12,10 @@ const profile = join(base, 'profiles', 'desktop')
 const manifest = join(profile, 'package.json')
 const link = join(profile, 'node_modules', id)
 const storage = join(base, 'agent-hangar', 'versions')
-const archive = resolve(process.argv[2] || join(import.meta.dirname, 'A2Hub.tgz'))
+const archive = resolve(process.argv[2] || join(import.meta.dirname, 'dsh-Uat.tgz'))
 const npm = process.env.npm_execpath || join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
 if (!existsSync(manifest)) throw Error('请先打开一次 DSH 桌面端，退出后再安装。未找到：' + manifest)
-if (!existsSync(archive)) throw Error('找不到 A2Hub.tgz，请解压完整安装包后再试。')
+if (!existsSync(archive)) throw Error('找不到 dsh-Uat.tgz，请解压完整安装包后再试。')
 if (!existsSync(npm)) throw Error('需要带 npm 的 Node.js 24。')
 const raw = readFileSync(manifest, 'utf8')
 const config = JSON.parse(raw.replace(/^\uFEFF/, ''))
@@ -27,7 +27,7 @@ const previous = existing?.isSymbolicLink() ? realpathSync(link) : null
 const owned = previous && old === 'link:' + previous.replaceAll('\\', '/') &&
   dirname(dirname(dirname(dirname(previous)))) === storage && existsSync(join(dirname(dirname(dirname(previous))), '.a2hub'))
 if ((old || existing || bundles.includes(id)) && !owned) {
-  throw Error('已有开发链接或其他安装，请先移除旧版 A2Hub 注册。未改动现有配置。')
+  throw Error('已有开发链接或其他安装，请先移除旧版 dsh-Uat 注册。未改动现有配置。')
 }
 
 mkdirSync(storage, {recursive:true})
@@ -63,5 +63,5 @@ try {
   throw e
 }
 if (moved) rmSync(link + '.' + nonce)
-console.log('已安装 A2Hub。重新打开 DSH 后点击「智能体 → 管理智能体」。')
+console.log('已安装 dsh-Uat。重新打开 DSH 后点击「智能体 → 管理智能体」。')
 console.log('配置备份：' + backup)

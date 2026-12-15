@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Copy, FolderOpen, GitFork, Mail, MailOpen, PencilLine, Pin, PinOff, SquareArrowOutUpRight, SquareTerminal } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Copy, FolderOpen, GitFork, Mail, MailOpen, PencilLine, Pin, PinOff, SquareArrowOutUpRight, SquareTerminal, Trash2 } from 'lucide-react'
 import { sessionIdentity } from './session-state.js'
 import { labels } from './brand.jsx'
 
@@ -45,6 +45,7 @@ function Popup({ workspace, state, menu }) {
   const [error, setError] = useState('')
   const [name, setName] = useState(item.title)
   const canResume = tab || !!id && state.agents[item.agent] === true
+  const canDelete = !tab && !!id && !!item.path && (item.agent === 'claude' || item.agent === 'codex')
   const forkable = !!id && state.agents[item.agent] === true &&
     (state.sessionFork === true || state.sessionFork?.[item.agent])
   const noId = '尚未取得原生会话 ID'
@@ -72,6 +73,15 @@ function Popup({ workspace, state, menu }) {
       return
     }
     if (code === 'fork' && !forkable) return setError(id ? '分叉需要已安装的 CLI 和支持此操作的宿主' : noId)
+    if (code === 'delete') return setView('delete')
+    if (code === 'delete-confirm') {
+      try {
+        const result = await workspace.deleteSessions([item])
+        if (result.errors?.length) { setError(result.errors.join('；')); setView('main') }
+        else close(false)
+      } catch (error) { setError(error.message); setView('main') }
+      return
+    }
     close(false)
     if (code === 'fork') workspace.forkSession(item, id)
     if (code === 'folder') workspace.showProject(item.agent, item.cwd)
@@ -133,7 +143,12 @@ function Popup({ workspace, state, menu }) {
     {view === 'rename' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) change({ title: name.trim() }) }}>
       <label>重命名会话<input autoFocus required maxLength={160} value={name} onChange={e => setName(e.target.value)}/></label>
       <div><button type="button" onClick={() => close()}>取消</button><button disabled={!name.trim()} type="submit">保存</button></div>
-    </form> : view === 'apps' ? <>
+    </form> : view === 'delete' ? <div className="ah-session-delete">
+      <strong>删除会话？</strong>
+      <p>将把「{item.title}」的本机会话记录移到回收目录，并从列表移除。</p>
+      <div><button type="button" disabled={!allowed()} onClick={() => close()}>取消</button>
+        <button type="button" className="ah-danger" disabled={!allowed()} onClick={() => void act('delete-confirm')}>删除</button></div>
+    </div> : view === 'apps' ? <>
       {row('back', ChevronLeft, '返回')}
       <hr/>
       {row('resume', SquareTerminal, tab ? '切回 ' + labels[item.agent] : labels[item.agent] + ' · 续聊', '', !canResume && 'CLI 不可用')}
@@ -150,6 +165,7 @@ function Popup({ workspace, state, menu }) {
       {row('apps', SquareArrowOutUpRight, '在应用中打开')}
       <hr/>
       {row('archive', flags.archived ? ArchiveRestore : Archive, flags.archived ? '恢复会话' : '归档会话', 'A')}
+      {row('delete', Trash2, '删除会话', '', !canDelete && (tab ? '终端标签请在标签上关闭' : !id ? noId : '仅支持删除本机 Claude Code / Codex 会话'))}
     </>}
     {error && <div role="alert">{error}</div>}
   </div>

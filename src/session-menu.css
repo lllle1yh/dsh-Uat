@@ -24,3 +24,10 @@
 .ah-native-list .ah-native-item .ah-native-unread { background:var(--blue); flex:none }
 .ah-native-list .ah-native-archive { width:100%; color:var(--muted); font-size:12px; padding:5px 6px }
 .ah-native-list .ah-native-archive[aria-expanded=true] svg:last-child { transform:rotate(180deg) }
+
+.ah-session-delete { padding: 6px 2px; min-width: 220px; }
+.ah-session-delete strong { display: block; font-size: 13px; margin-bottom: 6px; }
+.ah-session-delete p { margin: 0 0 12px; font-size: 12px; color: var(--muted, #69717d); line-height: 1.6; }
+.ah-session-delete > div { display: flex; justify-content: flex-end; gap: 8px; }
+.ah-session-delete button { padding: 6px 11px; border-radius: 6px; border: 1px solid var(--line, #e5e7ec); background: var(--bg, #fff); color: var(--ink, #24272c); font: inherit; font-size: 12px; cursor: pointer; }
+.ah-session-delete .ah-danger { background: #c44940; border-color: #c44940; color: #fff; }

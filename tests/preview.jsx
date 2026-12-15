@@ -1,4 +1,5 @@
 import React from 'react'
+import * as ReactDOM from 'react-dom'
 import { createRoot } from 'react-dom/client'
 
 const root = createRoot(document.getElementById('app'))
@@ -49,27 +50,15 @@ function DemoWorkspace() {
   </section>
 }
 function Frame({ id }) {
-  const View = slots.get(id ? 'main' : 'conversation.session.header.utilities')
-  if (!query.has('sidebar')) return <View/>
-  const Icon = slots.get('sidebar.panellist')
-  const Trailing = slots.get('sidebar.panellist.trailing')
+  const View = slots.get(id ? 'conversation.view' : 'conversation.session.header.utilities')
+  const viewProps = id ? { sessionId: 'demo-session', useSessions: select => select({ byId: { 'demo-session': { cwd: 'C:\\Demo\\Reports' } } }) } : {}
+  if (!query.has('sidebar')) return <View {...viewProps}/>
   const wide = !query.has('rail')
   return <div style={{ display:'flex', height:'100%', color:'var(--dsw-alias-label-primary, #24272c)', background:'var(--dsw-alias-bg-base, white)' }}>
     <aside data-sidebar-scrollport={wide ? '' : undefined} style={{ overflowY:'auto', flexShrink:0, padding:'15px 9px', width:wide ? 245 : 38, borderRight:'1px solid var(--dsw-alias-border-l1,#e5e7ec)' }}>
-    <nav aria-label="面板">
-      <div>
-        <button type="button" aria-label="智能体" aria-current={id ? 'page' : undefined}
-          style={{ display:'flex', alignItems:'center', gap:9, border:0, padding:'8px 10px', width:'100%', borderRadius:6, background:'#80808014', color:'inherit', cursor:'pointer' }}
-          onClick={() => ctx.layout.selectPanel('agent-hangar')}>
-          <span aria-hidden="true" style={{display:'flex'}}><Icon size={wide ? 16 : 18} active={!!id}/></span>
-          {wide && <span>智能体</span>}
-          <span style={{marginLeft:'auto', display:'flex'}}><Trailing wide={wide} active={!!id}/></span>
-        </button>
-      </div>
-    </nav>
     {wide && <DemoWorkspace/>}
     </aside>
-    <main style={{display:'flex', flexDirection:'column', minWidth:0, flex:1}}><View/></main>
+    <main style={{display:'flex', flexDirection:'column', minWidth:0, flex:1}}><View {...viewProps}/></main>
     {query.has('right') && <aside style={{width:310,borderLeft:'1px solid #8883'}}>{React.createElement(slots.get('sidebar.right.pane.tab'))}</aside>}
   </div>
 }
@@ -103,6 +92,7 @@ window.__ModuleLoader__ = {
   load({ factory }) {
     const plugin = factory(name => {
       if (name === 'react') return React
+      if (name === 'react-dom') return ReactDOM
       throw new Error('Unknown dependency: ' + name)
     })
     plugin.apply(ctx)

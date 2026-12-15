@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Archive, ChevronDown, Pin, Plus, RefreshCw } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
@@ -56,6 +56,47 @@ function useExpandedRows() {
   return mounts
 }
 
+function AgentLaunchMenu({ workspace, state, project, agent, canOpen }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const outside = event => { if (!root.current?.contains(event.target)) setOpen(false) }
+    const key = event => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('keydown', key, true)
+    }
+  }, [open])
+  const roster = state.agentList?.length ? state.agentList.filter(item => item.available) : [{ id: 'claude' }, { id: 'codex' }]
+  const available = roster.filter(item => state.agents[item.id] !== false)
+  const quick = agent ? [agent] : (state.quickAgents || []).filter(id => available.some(item => item.id === id))
+  function launch(id) {
+    if (!canOpen()) return
+    setOpen(false)
+    workspace.startInProject(id, project.path)
+  }
+  return <div className="ah-agent-launch" ref={root}>
+    {quick.map(id => <button type="button" key={id} aria-label={'新建 ' + (labels[id] || id) + ' 会话'} title={'新建 ' + (labels[id] || id) + ' 会话'}
+      onClick={() => launch(id)}>{!agent && <Brand agent={id} size={15}/>}<Plus size={14}/></button>)}
+    {!agent && <button type="button" className="ah-agent-launch-more" aria-label="选择要显示在快捷栏的智能体" title="选择要放在这里的智能体"
+      aria-expanded={open} onClick={() => setOpen(!open)}><Plus size={13}/><span>选择</span></button>}
+    {open && <div className="ah-agent-picker" role="menu">
+      {available.map(item => {
+        const pinned = (state.quickAgents || []).includes(item.id)
+        return <div className="ah-agent-pick-row" key={item.id}>
+          <button type="button" role="menuitem" onClick={() => launch(item.id)}><Brand agent={item.id} size={15}/><span>{labels[item.id] || item.id}</span></button>
+          <button type="button" className="ah-agent-pin" aria-label={(pinned ? '取消固定 ' : '固定 ') + (labels[item.id] || item.id)}
+            aria-pressed={pinned} title={pinned ? '从快捷栏移除' : '固定到快捷栏'} onClick={() => workspace.toggleQuickAgent(item.id)}>{pinned ? '★' : '☆'}</button>
+        </div>
+      })}
+      <div className="ah-agent-pick-hint">点 ☆ 选择显示在文件夹快捷栏的智能体</div>
+    </div>}
+  </div>
+}
+
 function ProjectSessions({ workspace, id, project, items, tabs, state }) {
   const [count, setCount] = useState(5)
   const [showArchived, setShowArchived] = useState(false)
@@ -90,11 +131,7 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
       <span>{label}</span>
       <button type="button" title="刷新智能体会话" aria-label="刷新智能体会话" disabled={state.busy}
         onClick={() => workspace.refresh(true)}><RefreshCw size={12}/></button>
-      {id && (agent ? [agent] : (state.agentList?.length ? state.agentList.filter(item => item.available).map(item => item.id) : ['claude', 'codex'])).map(a => <button type="button" key={a}
-        aria-label={'新建 ' + labels[a] + ' 会话'} title={'新建 ' + labels[a] + ' 会话'}
-        disabled={state.agents[a] === false} onClick={() => canOpen() && workspace.startInProject(a, project.path)}>
-        {!agent && <Brand agent={a} size={15}/>}<Plus size={14}/>
-      </button>)}
+      {id && <AgentLaunchMenu workspace={workspace} state={state} project={project} agent={agent} canOpen={canOpen}/>}
     </div>
     {visible.slice(0, count).map(renderRow)}
     {visible.length > count && <button type="button" className="ah-native-more" onClick={() => setCount(n => n + 10)}>

@@ -30,7 +30,7 @@ test('Windows inventory separates same-name CLI and desktop, checks versions, to
     throw new Error('offline')
   } })
   const items = (await manager.list({ checkUpdates: true })).items
-  assert.equal(items.length, 10)
+  assert.equal(items.length, 12)
   const byId = Object.fromEntries(items.map(i => [i.id, i]))
   assert.ok(byId.codex.updateAvailable && !byId.codex.canOpen)
   assert.equal(byId.doubao.latest, '2.12.0')
@@ -40,7 +40,9 @@ test('Windows inventory separates same-name CLI and desktop, checks versions, to
   assert.match(byId['cc-switch'].reason, /版本检查失败/)
   assert.equal(byId.claude.canChooseLocation, true)
   assert.equal(byId.opencode.canChooseLocation, true)
-  assert.equal(byId.gemini.canChooseLocation, true)
+  assert.equal(byId.kimi.canChooseLocation, true)
+  assert.equal(byId.zcode.canChooseLocation, true)
+  assert.equal(byId.pi.canChooseLocation, true)
 })
 
 test('npm checks and installs fall back to the next registry when one fails', async t => {

@@ -205,8 +205,6 @@ function Manager({ workspace, agent }) {
       </div>
       <div className="ah-provider-notes">
         <span className="ah-provider-caption">默认选择用于之后新建和续聊的 {labels[agent]} 终端。</span>
-        {state.canOpen ? <button disabled={pending} onClick={() => { close(); workspace.showDesktop('cc-switch') }}>嵌入 CC Switch<ArrowUpRight size={14}/></button>
-          : state.providerReady && <button onClick={() => { close(); workspace.apps.show('cc-switch') }}>在应用中心查看 CC Switch<ArrowUpRight size={14}/></button>}
       </div>
       {state.profileError && <p role="alert">{state.profileError}</p>}
     </>}
