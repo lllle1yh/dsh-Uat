@@ -8,12 +8,12 @@
   把本机 CLI 智能体接入 DSH 会话页，在一个工作区里管理、继续和切换多个智能体会话。
 
   [npm](https://www.npmjs.com/package/dsh-uat) · [Releases](https://github.com/lllle1yh/dsh-Uat/releases) · [Issues](https://github.com/lllle1yh/dsh-Uat/issues) · [使用指南](docs/DETAIL.md)
-</div>
 
-[![npm version](https://img.shields.io/npm/v/dsh-uat.svg)](https://www.npmjs.com/package/dsh-uat)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D24-339933.svg)](package.json)
-[![CI](https://github.com/lllle1yh/dsh-Uat/actions/workflows/ci.yml/badge.svg)](https://github.com/lllle1yh/dsh-Uat/actions/workflows/ci.yml)
+  [![npm version](https://img.shields.io/npm/v/dsh-uat.svg)](https://www.npmjs.com/package/dsh-uat)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+  [![Node.js](https://img.shields.io/badge/node-%3E%3D24-339933.svg)](package.json)
+  [![CI](https://github.com/lllle1yh/dsh-Uat/actions/workflows/ci.yml/badge.svg)](https://github.com/lllle1yh/dsh-Uat/actions/workflows/ci.yml)
+</div>
 
 ## 目录
 
