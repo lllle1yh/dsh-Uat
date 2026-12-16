@@ -1,6 +1,5 @@
 <div align="center">
   <img src="icon.svg" alt="dsh-Uat" width="84">
-  <h1>dsh-Uat</h1>
   <p><b>一个项目，多个智能体，一处继续工作。</b></p>
   <p>Unified Agent Terminal for DeepSeek Harness</p>
   <a href="./cordis.patch.yml"><img src="https://img.shields.io/badge/DSH-Plugin-111827?style=flat-square" alt="DSH Plugin"></a>
