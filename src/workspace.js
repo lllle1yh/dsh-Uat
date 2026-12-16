@@ -59,6 +59,7 @@ export function createWorkspace(ctx, options = {}) {
   const sessionWatch = new Map()
   let disposed = false
   let restoreTimer = null
+  let conversationSyncTimer = null
   let originals = []
   const dirKey = agent => agent ? 'cwd:' + agent : 'cwd'
   let refreshPending = false
@@ -89,9 +90,20 @@ export function createWorkspace(ctx, options = {}) {
     openView()
   }
   // Terminal sessions and agent history open under the native 对话 view.
+  function focusConversationView() {
+    try { openConversation() } catch { /* native tabs may not be mounted yet */ }
+  }
   function showConversationView() {
     if (state.dshView !== 'chat') patch({ dshView: 'chat' })
-    try { openConversation() } catch { /* native tabs may not be mounted yet */ }
+    // Leave Plugins / Settings / other main panels before focusing the conversation view.
+    try { ctx?.layout?.selectPanel?.(null) } catch { /* layout unavailable */ }
+    focusConversationView()
+    if (conversationSyncTimer) clearTimeout(conversationSyncTimer)
+    // The conversation DOM mounts asynchronously after selectPanel(null); retry once.
+    conversationSyncTimer = setTimeout(() => {
+      conversationSyncTimer = null
+      if (!disposed) focusConversationView()
+    }, 60)
   }
   function saveOpenTabs(tabs, active) {
     const rows = tabs.filter(tab => !tab.desktop && typeof tab.agent === 'string' && tab.cwd && typeof tab.title === 'string')
@@ -552,6 +564,7 @@ export function createWorkspace(ctx, options = {}) {
       disposed = true
       for (const timer of sessionWatch.values()) clearTimeout(timer)
       sessionWatch.clear()
+      if (conversationSyncTimer) { clearTimeout(conversationSyncTimer); conversationSyncTimer = null }
       if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null }
       apps.dispose()
       for (const session of desktops.values()) session.dispose()
