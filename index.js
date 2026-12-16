@@ -932,10 +932,20 @@ async function disposeTerm(state, term) {
   return term.removal
 }
 
+async function ensureWorkingDirectory(cwd) {
+  if (typeof cwd !== 'string' || !cwd) throw new Error('工作目录不存在或不可用')
+  let folder = await stat(cwd).catch(() => null)
+  if (folder?.isDirectory()) return
+  if (folder) throw new Error('工作目录不可用：' + cwd)
+  // Recreate a missing project directory so existing sessions can still be resumed.
+  try { await mkdir(cwd, { recursive: true }) } catch { /* report below */ }
+  folder = await stat(cwd).catch(() => null)
+  if (!folder?.isDirectory()) throw new Error('工作目录不存在或不可用：' + cwd)
+}
+
 async function allocateTerminal(state, ctx, slot, spec) {
   const { cwd, agent, resumeId, clientId, cols, rows } = spec
-  const folder = await stat(cwd).catch(() => null)
-  if (!folder?.isDirectory()) throw new Error('工作目录不存在或不可用：' + cwd)
+  await ensureWorkingDirectory(cwd)
   if (state.closed) throw new Error('插件已关闭')
   const agentDef = await resolveAgent(agent)
   const themeArgs = agentDef.id === 'claude' && typeof spec.light === 'boolean' ? await claudeThemeArgs(spec.light) : []
