@@ -65,6 +65,10 @@ Windows 10/11 x64 使用系统 .NET Framework 4.x 的 csc.exe 在插件生命周
 - 自定义：「管理智能体 → ＋ 自定义」可填写名称、启动命令、启动参数、续聊参数（用 `{id}` 占位）和官网；保存在本机 `~/.dsh/agent-hangar/agents-v1.json`，可编辑、移除。自定义智能体默认不提供本地会话浏览。
 - 应用中心：命令行智能体优先从 npm 安装，部分条目可用 WinGet，默认目录 `~/.dsh/agent-hangar/tools/<id>`；安装/检查版本时依次尝试 环境变量指定的 HTTPS 源、官方源和国内镜像，前一个失败自动换下一个。
 - OpenCode 会话从本机 `~/.local/share/opencode/opencode.db` 只读读取（SQLite），可列会话和查看文本消息。
+- Pi 会话从本机 `~/.pi/agent/sessions/**/*.jsonl` 读取，支持续聊（`--session`）和分叉（`--fork`）。
+- Kimi Code 会话读取 `~/.kimi-code` 的 `session_index.jsonl` 与 `agents/main/wire.jsonl`，支持 `--resume`。
+- ZCode 会话读取 `~/.zcode/cli/db/db.sqlite` 的 session/message/part 表，支持 `--resume`。
+- Qwen Code 会话读取 `~/.qwen/projects/*/chats/*.jsonl`（及 `.title.json` 自定义标题），支持 `--resume`。
 - 定时检查默认开启，自动升级 CLI 默认关闭，沿用已有显式选择。`dsh-agent-hangar:last-update-check` 保存最近一次成功检查的时间，用于下次启动安排检查。
 
 ## 会话列表

@@ -153,3 +153,26 @@ test('skip malformed registry replies and reuse a verified registry for installa
   assert.notEqual(chosen,bad)
   assert.equal(download,chosen)
 })
+
+
+test('accepts build-suffixed versions such as ZCode 4.2.0-54 and detects updates between them', async t => {
+  const host = { npm, zcode: { prefix: 'D:\\bin', path: 'D:\\bin\\zcode.cmd', version: '4.2.0-53' } }
+  const manager = fixture(t, host, {
+    run: async (cmd, args) => {
+      if (args.includes('view')) {
+        if (args.some(arg => String(arg).includes('zcode-app-cli'))) return '"4.2.0-54"'
+        return '"1.0.0"'
+      }
+      assert.equal(args.at(-1), 'zcode-app-cli@latest')
+      host.zcode = { prefix: args[args.indexOf('--prefix') + 1], version: '4.2.0-54' }
+    },
+    remember: async () => {},
+  })
+  const zcode = (await manager.list({ checkUpdates: true })).items.find(item => item.id === 'zcode')
+  assert.equal(zcode.latest, '4.2.0-54')
+  assert.equal(zcode.version, '4.2.0-53')
+  assert.equal(zcode.updateAvailable, true)
+  manager.start({ id: 'zcode', action: 'update' })
+  const result = await settle(manager)
+  assert.equal(result.status, 'success', result.message)
+})

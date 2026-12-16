@@ -30,19 +30,19 @@ export const builtinAgents = Object.freeze([
   },
   {
     id: 'kimi', label: 'Kimi Code', command: 'kimi', npm: '@moonshot-ai/kimi-code',
-    homepage: 'https://github.com/MoonshotAI/kimi-code', sessions: null,
+    homepage: 'https://github.com/MoonshotAI/kimi-code', sessions: 'kimi', resume: ['--resume', '{id}'],
   },
   {
     id: 'zcode', label: 'ZCode', command: 'zcode', npm: 'zcode-app-cli',
-    homepage: 'https://github.com/zai-org/ZCode', sessions: null,
+    homepage: 'https://github.com/zai-org/ZCode', sessions: 'zcode', resume: ['--resume', '{id}'],
   },
   {
     id: 'pi', label: 'Pi', command: 'pi', npm: '@mariozechner/pi-coding-agent',
-    homepage: 'https://pi.dev', sessions: null,
+    homepage: 'https://pi.dev', sessions: 'pi', resume: ['--session', '{id}'], fork: ['--fork', '{id}'],
   },
   {
     id: 'qwen', label: 'Qwen Code', command: 'qwen', npm: '@qwen-code/qwen-code',
-    homepage: 'https://github.com/QwenLM/qwen-code', sessions: null,
+    homepage: 'https://github.com/QwenLM/qwen-code', sessions: 'qwen', resume: ['--resume', '{id}'],
   },
   {
     id: 'copilot', label: 'GitHub Copilot CLI', command: 'copilot', npm: '@github/copilot',

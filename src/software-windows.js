@@ -221,7 +221,7 @@ export async function inventory(signal, preferred = {}) {
     if (!cli) return
     if (!cli.version && cli.path.toLowerCase().endsWith('.exe')) {
       const output = await runProcess(cli.path, ['--version'], { signal, timeout: 4000 }).catch(() => '')
-      cli.version = output.match(/\b\d+\.\d+\.\d+\b/)?.[0] || null
+      cli.version = output.match(/\bv?\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?\b/)?.[0].replace(/^v/, '') || null
     }
     result[app.id] = cli
   }))

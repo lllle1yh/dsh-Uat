@@ -66,10 +66,12 @@ export function createWorkspace(ctx, options = {}) {
     state = { ...state, ...data }
     for (const notify of listeners) notify()
   }
+  // The native 智能体 view is the management page (project/agent launcher).
   function showAgentView() {
     if (state.dshView !== 'agent') patch({ dshView: 'agent' })
     openView()
   }
+  // Terminal sessions and agent history open under the native 对话 view.
   function showConversationView() {
     if (state.dshView !== 'chat') patch({ dshView: 'chat' })
     openConversation()
@@ -134,7 +136,7 @@ export function createWorkspace(ctx, options = {}) {
   }
   function showDesktop(app, name) {
     if (!Object.hasOwn(desktopApps, app) && !(typeof app === 'string' && /^app:[0-9a-f]{64}$/.test(app) && typeof name === 'string' && name.trim())) return
-    showAgentView()
+    showConversationView()
     const existing = state.tabs.find(tab => tab.desktop === app)
     if (existing) return select(existing.id)
     const id = crypto.randomUUID()
@@ -157,7 +159,7 @@ export function createWorkspace(ctx, options = {}) {
     if (!cwd || typeof agent !== 'string' || !agent) return
     if (state.agentList.length && !state.agentList.some(item => item.id === agent)) return
     const existing = resumeId && state.tabs.find(t => t.agent === agent && t.resumeId === resumeId)
-    if (existing && !replaceId) return select(existing.id)
+    if (existing && !replaceId) { select(existing.id); showConversationView(); return }
     const id = crypto.randomUUID()
     const root = title || basename(cwd)
     let label = root
@@ -172,6 +174,7 @@ export function createWorkspace(ctx, options = {}) {
       return
     }
     if (resumeId) markRead({ agent, id: resumeId }, false)
+    showConversationView()
     const tab = { id, agent, cwd, resumeId, forkSource, title: label, status: 'starting', profileId, profileName: profile?.name }
     const terminal = createTerminal(tab, {
       font: state.font,
@@ -286,7 +289,7 @@ export function createWorkspace(ctx, options = {}) {
     setSessionMenu(sessionMenu) { patch({ sessionMenu }) },
     forkSession(item, id) {
       if (!id || !(state.sessionFork === true || state.sessionFork[item.agent]) || state.agents[item.agent] !== true) return
-      showAgentView()
+      showConversationView()
       open({ agent: item.agent, cwd: item.cwd, title: item.title + ' · 分叉', forkSource: id })
     },
     desktop: id => desktops.get(id),
@@ -330,12 +333,12 @@ export function createWorkspace(ctx, options = {}) {
     },
     toggleMenu() { patch({ menuOpen: !state.menuOpen }) },
     startInProject(agent, cwd, item) {
-      showAgentView()
+      showConversationView()
       open({ agent, cwd, title: item?.title, resumeId: item?.id })
     },
     showTab(id) {
-      showAgentView()
       select(id)
+      showConversationView()
     },
     showProject(agent, cwd) {
       rememberProject(agent, cwd)
@@ -352,6 +355,13 @@ export function createWorkspace(ctx, options = {}) {
     },
     filter(changes) {
       patch({ filters: { ...(changes ? state.filters : initialFilters), ...changes, provider: state.filters.provider } })
+    },
+    setProviderFilter(provider) {
+      const next = typeof provider === 'string' ? provider : ''
+      if (next && next !== state.filters.provider && !state.agentList.some(item => item.id === next) && !(next in labels)) return
+      if (state.filters.provider === next) return
+      views.set(state.filters.provider, state.filters)
+      patch({ filters: { ...state.filters, provider: next, local: false } })
     },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
     snapshot: () => state,
@@ -400,10 +410,16 @@ export function createWorkspace(ctx, options = {}) {
       return { deleted: deleted.length, errors }
     },
     setDshView(view) { if ((view === 'agent' || view === 'chat') && state.dshView !== view) patch({ dshView: view }) },
-    openConversationView() { showConversationView() },
+    // Clicking the "DSH 对话" tab returns to the native conversation page with no terminal opened.
+    openConversationView() {
+      if (state.active) patch({ active: null })
+      showConversationView()
+    },
+    // Clicking an agent session tab shows its terminal under the native 对话 view.
     openAgentView(tabId) {
       if (tabId) select(tabId)
-      showAgentView()
+      showConversationView()
+
     },
     bindConversation(sessionId, cwd) {
       if (typeof cwd !== 'string' || !cwd.trim()) return

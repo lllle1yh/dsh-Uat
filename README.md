@@ -10,6 +10,16 @@
   <a href="https://github.com/lllle1yh/dsh-Uat/issues"><img src="https://img.shields.io/badge/GitHub-Issues-24292f?style=flat-square&amp;logo=github" alt="GitHub Issues"></a>
 </div>
 
+```text
+██████╗ ███████╗██╗  ██╗      ██╗   ██╗ █████╗ ████████╗
+██╔══██╗██╔════╝██║  ██║      ██║   ██║██╔══██╗╚══██╔══╝
+██║  ██║███████╗███████║█████╗██║   ██║███████║   ██║
+██║  ██║╚════██║██╔══██║╚════╝██║   ██║██╔══██║   ██║
+██████╔╝███████╗██║  ██║      ╚██████╔╝██║  ██║   ██║
+╚═════╝ ╚══════╝╚═╝  ╚═╝       ╚═════╝ ╚═╝  ╚═╝   ╚═╝
+[+] Unified Agent Terminal
+```
+
 DSH 会话页顶部统一标签栏：DSH 对话、Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi 等本地 CLI 终端在同一排标签里切换。点项目或会话即在原目录续聊，支持终端配色主题、图片粘贴、Dsh 官方 logo 与右侧原生插件栏共存。
 
 [安装插件](#安装插件) · [管理智能体](#管理智能体) · [能力对照](#能力对照) · [开发与打包](#开发与打包)
@@ -52,7 +62,11 @@ DSH 会话页顶部统一标签栏：DSH 对话、Claude Code、Codex、OpenCode
 | --- | --- | --- | --- |
 | Claude Code、Codex CLI | 支持 | 本机 JSONL | 原生会话 ID |
 | OpenCode | 支持 | 只读 SQLite | `--session` / `--fork` |
-| Kimi Code、ZCode、Pi、Qwen Code、GitHub Copilot CLI、Amp | 支持启动 | 未接入 | 使用各自的 CLI |
+| Pi | 支持 | 本机 JSONL（`~/.pi/agent/sessions`） | `--session` / `--fork` |
+| Kimi Code | 支持 | `~/.kimi-code` wire.jsonl | `--resume` |
+| ZCode | 支持 | SQLite（`~/.zcode/cli/db/db.sqlite`） | `--resume` |
+| Qwen Code | 支持 | `~/.qwen/projects/*/chats/*.jsonl` | `--resume` |
+| GitHub Copilot CLI、Amp | 支持启动 | 未接入 | 使用各自的 CLI |
 | 自定义命令 | 需本机可执行 | 未接入 | 可配置带 `{id}` 的续聊参数模板，无自动历史和分叉 |
 
 智能体自己管理登录、模型、工具和审批。能发现命令不代表已登录。OpenCode 默认读取 `~/.local/share/opencode/opencode.db`，设置了 `XDG_DATA_HOME` 时以它为准。点击会话不会改变上方的智能体筛选。

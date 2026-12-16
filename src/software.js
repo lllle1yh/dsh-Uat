@@ -23,10 +23,29 @@ function registryList(preferred) {
   return [...urls]
 }
 
+const versionPattern = /^v?(\d+(?:\.\d+){1,3})(?:[-+]([0-9A-Za-z][0-9A-Za-z.-]*))?$/
+
+// Accepts plain semver plus build-style suffixes such as ZCode's 4.2.0-54.
+function versionParts(value) {
+  if (value === null || value === undefined) return null
+  const match = String(value).trim().match(versionPattern)
+  if (!match) return null
+  const parts = match[1].split('.').map(Number)
+  if (match[2]) {
+    for (const segment of match[2].split('.')) {
+      if (!/^\d+$/.test(segment)) break
+      parts.push(Number(segment))
+    }
+  }
+  return parts
+}
+
+function validVersion(value) {
+  return typeof value === 'string' && versionPattern.test(value.trim())
+}
+
 function isNewer(current, candidate) {
-  if (!current || !candidate) return false
-  const parse = value => String(value).match(/^v?(\d+(?:\.\d+){1,3})(?:[-+].*)?$/)?.[1].split('.').map(Number)
-  const local = parse(current), remote = parse(candidate)
+  const local = versionParts(current), remote = versionParts(candidate)
   if (!local || !remote) return false
   for (let i = 0; i < Math.max(local.length, remote.length); i++) {
     const delta = (remote[i] || 0) - (local[i] || 0)
@@ -72,7 +91,8 @@ async function check(app, host, run, signal) {
     for (const registry of registryList()) {
       try {
         data = await run(cmd, [...args, '--registry=' + registry], { signal, timeout: 8000 })
-        if (!/^\d+(?:\.\d+){1,3}$/.test(JSON.parse(data))) throw Error('版本格式错误')
+        const parsed = JSON.parse(data)
+        if (!validVersion(parsed)) throw Error('版本格式错误')
         selected = registry
         last = null
         break
@@ -85,8 +105,8 @@ async function check(app, host, run, signal) {
   } else {
     data = await run(cmd, args, { signal, timeout: 14000 })
   }
-  const latest = npm ? JSON.parse(data) : data.match(/^\s*(\d+(?:\.\d+){1,3})\s*$/m)?.[1]
-  if (typeof latest !== 'string' || !/^\d+(?:\.\d+){1,3}$/.test(latest)) throw new Error('未获得版本信息')
+  const latest = npm ? JSON.parse(data) : data.match(/^\s*(v?\d+(?:\.\d+){1,3}(?:[-+][0-9A-Za-z][0-9A-Za-z.-]*)?)\s*$/m)?.[1]
+  if (!validVersion(latest)) throw new Error('未获得版本信息')
   return { latest, registry: selected }
 }
 

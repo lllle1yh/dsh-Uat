@@ -37,6 +37,10 @@ import { createSoftwareManager, softwareCliDir } from './src/software.js'
 import { searchDirs } from './src/software-windows.js'
 import { allAgents, resolveAgent, saveCustomAgent, deleteCustomAgent, agentTokens } from './src/agents.js'
 import { opencodeSessions, opencodeMessages } from './src/opencode.js'
+import { piSessions, piMessages, piRoot } from './src/pi.js'
+import { kimiSessions, kimiMessages, kimiRoot } from './src/kimi.js'
+import { zcodeSessions, zcodeMessages, zcodeDatabasePath } from './src/zcode.js'
+import { qwenSessions, qwenMessages, qwenRoot } from './src/qwen.js'
 
 /** Cordis service injection. */
 export const inject = ['webServer', 'subprocess']
@@ -324,6 +328,22 @@ async function listSessions(state, args) {
     const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
     return { agent: 'opencode', root: 'opencode.db', items: opencodeSessions(limit) }
   }
+  if (requested === 'pi') {
+    const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
+    return { agent: 'pi', root: piRoot(), items: await piSessions(piRoot(), limit) }
+  }
+  if (requested === 'kimi') {
+    const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
+    return { agent: 'kimi', root: kimiRoot(), items: await kimiSessions(kimiRoot(), limit) }
+  }
+  if (requested === 'zcode') {
+    const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
+    return { agent: 'zcode', root: zcodeDatabasePath(), items: zcodeSessions(limit) }
+  }
+  if (requested === 'qwen') {
+    const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
+    return { agent: 'qwen', root: qwenRoot(), items: await qwenSessions(qwenRoot(), limit) }
+  }
   if (requested !== 'claude' && requested !== 'codex') return { agent: requested, root: '', items: [] }
   const agentId = requested
   const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
@@ -454,6 +474,23 @@ async function readSession(args) {
       title: messages.find((message) => message.role === 'user')?.text ?? '',
       messages,
     }
+  }
+  if (requested === 'pi') {
+    const result = await piMessages(args?.path, piRoot())
+    return { agent: 'pi', ...result }
+  }
+  if (requested === 'kimi') {
+    const result = await kimiMessages(args?.path, kimiRoot())
+    return { agent: 'kimi', ...result }
+  }
+  if (requested === 'zcode') {
+    const id = String(args?.path ?? '')
+    const messages = zcodeMessages(id)
+    return { agent: 'zcode', path: id, title: messages.find(message => message.role === 'user')?.text ?? '', messages }
+  }
+  if (requested === 'qwen') {
+    const result = await qwenMessages(args?.path, qwenRoot())
+    return { agent: 'qwen', ...result }
   }
   if (requested !== 'claude' && requested !== 'codex') return { agent: requested, path: '', title: '', messages: [] }
   const agentId = requested

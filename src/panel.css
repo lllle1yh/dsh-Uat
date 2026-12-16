@@ -106,6 +106,8 @@
 .ah-section { height:32px; gap:7px; font-size:14px; font-weight:600; margin-bottom:10px }
 .ah-previous { margin-bottom:24px }
 .ah-filters { display:flex; align-items:center; gap:9px; flex-wrap:wrap; margin-bottom:19px }
+.ah-root .ah-filter-agent { flex:none; height:29px; padding:0 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; font-size:12px; min-width:0; max-width:128px; cursor:pointer; }
+.ah-root .ah-project-select { max-width:100%; height:28px; padding:0 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--muted); font:inherit; font-size:12px; min-width:0; cursor:pointer; }
 .ah-query { flex:1 1 150px }
 .ah-query input { color:var(--ink); font-size:13px }
 .ah-query input::placeholder { color:var(--muted) }
@@ -184,6 +186,9 @@
 /* Conversation view integration: the terminal tab owns the full DSH conversation area. */
 [data-conversation-content]:has([data-agent-hangar-view]) [data-conversation-region="composer"] { display:none !important }
 [data-conversation-content]:has([data-agent-hangar-view]) [data-conversation-scroll] { overflow:hidden }
+.ah-chat-terminal { position:absolute; inset:0; z-index:8; display:flex; min-width:0; min-height:0; background:var(--bg); }
+.ah-chat-terminal > .ah-root { flex:1 1 auto; }
+[data-conversation-content]:has(> .ah-chat-terminal) { position:relative; }
 .ah-divider { opacity:.5 }
 .ah-outcome { gap:12px; justify-content:space-between; padding:8px 14px; background:var(--quiet); overflow-wrap:anywhere; max-height:40%; overflow:auto }
 .ah-command { border:1px solid var(--line) !important; color:var(--ink) !important }
@@ -238,7 +243,6 @@
 
 
 /* Unified main tab strip (DSH conversation + agent terminals) mounted in the native conversation header. */
-header:has(> .ah-unified-mount) > :has(> [data-conversation-tabs]) { display:none !important }
 .ah-unified-mount { grid-column:1 / -1; min-width:0; width:100%; margin-top:8px; padding-left:8px; box-sizing:border-box; }
 .ah-unified-tabs { display:flex; align-items:center; gap:8px; min-width:0; width:100%; min-height:32px; }
 .ah-unified-tablist { display:flex; align-items:center; gap:4px; min-width:0; flex:1; overflow-x:auto; scrollbar-width:none; }
@@ -249,8 +253,9 @@ header:has(> .ah-unified-mount) > :has(> [data-conversation-tabs]) { display:non
 .ah-unified-tabs .ah-utab:hover { color:var(--ink); background:var(--hover); }
 .ah-unified-tabs .ah-utab[data-active=true] { color:var(--ink); font-weight:600; background:transparent; }
 .ah-unified-tabs .ah-utab[data-active=true]:hover { background:transparent; }
-.ah-unified-tabs .ah-utab-dsh { flex:none; border:1px solid transparent; }
-.ah-unified-tabs .ah-utab-dsh[data-active=true] { background:var(--bg); border-color:var(--line); box-shadow:0 1px 2px #0001; }
+.ah-unified-tabs .ah-utab-dsh, .ah-unified-tabs .ah-utab-agent { flex:none; border:1px solid transparent; }
+.ah-unified-tabs .ah-utab-dsh[data-active=true], .ah-unified-tabs .ah-utab-agent[data-active=true] { background:var(--bg); border-color:var(--line); box-shadow:0 1px 2px #0001; }
+.ah-unified-tabs .ah-utab-agent[data-active=true]:hover { background:var(--bg); }
 .ah-utab-wrap .ah-utab { flex:1 1 auto; }
 .ah-utab-wrap .ah-cut { min-width:0; }
 .ah-utab-close { width:20px; height:20px; border:0; background:none; color:var(--muted); display:grid; place-items:center; border-radius:4px; cursor:pointer; margin-right:3px; flex:none; }

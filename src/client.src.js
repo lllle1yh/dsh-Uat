@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { ExternalLink, Minus, Plus, RotateCcw, Settings2, SquareTerminal, X } from 'lucide-react'
+import { ExternalLink, Minus, PanelLeft, Plus, RotateCcw, Settings2, SquareTerminal, X } from 'lucide-react'
 import xtermCss from '@xterm/xterm/css/xterm.css'
 import styles from './panel.css'
 import { Brand, DshLogo, labels } from './brand.jsx'
@@ -22,22 +22,67 @@ const PANEL_ID = 'agent-hangar'
 const statuses = { starting: '启动中', running: '运行中', reconnecting: '重连中', exited: '已退出', error: '连接失败', attached: '已停靠', hidden: '已收起', existing: '独立窗口', independent: '已分离', choices: '选择窗口', closing: '正在关闭' }
 
 function nativeViewButtons() {
-  return [...document.querySelectorAll('[data-conversation-tabs] [role="tab"], [data-conversation-tabs] button')]
+  const lists = [...document.querySelectorAll('[data-conversation-tabs]')]
+  // DSH may keep previously visited conversations mounted offscreen; only use the visible header.
+  const visible = lists.filter(list => list.getClientRects().length > 0)
+  const source = visible.length ? visible : lists
+  const buttons = source.flatMap(list => [...list.querySelectorAll('[role="tab"], button')])
+  return buttons.filter((el, index) => buttons.indexOf(el) === index)
+}
+function selectNativeView(button, fallbackIndex) {
+  if (!button) return false
+  if (button.getAttribute('aria-selected') === 'true') return true
+  const press = () => {
+    const key = Object.keys(button).find(name => name.startsWith('__reactProps$'))
+    const onClick = key && button[key]?.onClick
+    if (typeof onClick === 'function') {
+      onClick({ type: 'click', target: button, currentTarget: button, bubbles: true, cancelable: true, preventDefault() {}, stopPropagation() {} })
+      return true
+    }
+    button.click()
+    return true
+  }
+  press()
+  // Retry once after React commits in case the first synthetic click hit a stale header.
+  setTimeout(() => {
+    if (button.getAttribute('aria-selected') === 'true') return
+    const fresh = fallbackIndex != null ? nativeViewButtons()[fallbackIndex] : null
+    if (fresh && fresh.getAttribute('aria-selected') !== 'true') fresh.click()
+  }, 80)
+  return true
 }
 function focusAgentView() {
-  const button = nativeViewButtons().find(tab => (tab.textContent || '').replace(/\s+/g, '') === '智能体')
-  if (!button) return false
-  if (button.getAttribute('aria-selected') !== 'true') button.click()
-  return true
+  const buttons = nativeViewButtons()
+  const index = buttons.findIndex(tab => (tab.textContent || '').replace(/\s+/g, '') === '智能体')
+  if (index < 0) return false
+  return selectNativeView(buttons[index], index)
 }
 function focusChatView() {
   const buttons = nativeViewButtons()
-  const button = buttons.find(tab => /对话|Chat/i.test(tab.textContent || '')) || buttons[0]
-  if (!button) return false
-  if (button.getAttribute('aria-selected') !== 'true') button.click()
-  return true
+  let index = buttons.findIndex(tab => /对话|Chat/i.test(tab.textContent || ''))
+  if (index < 0) index = 0
+  return selectNativeView(buttons[index], index)
 }
 
+function nativeActiveLabel() {
+  const active = nativeViewButtons().find(tab => tab.getAttribute('aria-selected') === 'true')
+  return (active?.textContent || '').replace(/\s+/g, '')
+}
+function useNativeViewLabel() {
+  const [label, setLabel] = useState(() => nativeActiveLabel())
+  useEffect(() => {
+    let frame = 0
+    const sync = () => { frame = 0; const next = nativeActiveLabel(); setLabel(prev => prev === next ? prev : next) }
+    sync()
+    const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(sync) })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected'] })
+    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+  }, [])
+  return label
+}
+function isChatLabel(label) { return /对话|Chat/i.test(label || '') }
+
+// Native 智能体 view: always the agent management/launcher page.
 function AgentView({ workspace, sessionId, useSessions }) {
   const cwd = useSessions ? useSessions(state => state.byId?.[sessionId]?.cwd) : ''
   useEffect(() => { workspace.bindConversation(sessionId, cwd) }, [workspace, sessionId, cwd])
@@ -45,7 +90,37 @@ function AgentView({ workspace, sessionId, useSessions }) {
     workspace.setDshView('agent')
     return () => { workspace.setDshView('chat') }
   }, [workspace])
-  return <Panel workspace={workspace}/>
+  return <Panel workspace={workspace} manager/>
+}
+
+// Renders the selected terminal tab over the native 对话 conversation while
+// keeping the native 对话 tab selected.
+function ChatTerminalPortal({ workspace }) {
+  const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
+  const nativeLabel = useNativeViewLabel()
+  const active = state.tabs.find(tab => tab.id === state.active)
+  const show = !!active && isChatLabel(nativeLabel)
+  const [host, setHost] = useState(null)
+  useEffect(() => {
+    if (!show) { setHost(null); return }
+    const mount = document.createElement('div')
+    mount.className = 'ah-chat-terminal'
+    let frame = 0
+    const sync = () => {
+      frame = 0
+      const contents = [...document.querySelectorAll('[data-conversation-content]')]
+      const content = contents.find(el => el.getClientRects().length > 0) || contents[0]
+      if (!content) { if (mount.isConnected) mount.remove(); return }
+      if (mount.parentElement !== content) content.appendChild(mount)
+      setHost(current => current === mount ? current : mount)
+    }
+    sync()
+    const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(sync) })
+    observer.observe(document.body, { subtree: true, childList: true })
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); mount.remove(); setHost(null) }
+  }, [show])
+  if (!show || !host) return null
+  return createPortal(<Panel workspace={workspace}/>, host)
 }
 
 // Older builds registered PANEL_ID as an independent main panel. Keep a tiny
@@ -73,7 +148,10 @@ function UnifiedTabs({ workspace }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
   const [closing, setClosing] = useState(null)
   const active = state.tabs.find(tab => tab.id === state.active)
-  const agentActive = state.dshView === 'agent'
+  const nativeLabel = useNativeViewLabel()
+  const inChat = isChatLabel(nativeLabel)
+  const terminalActive = !!active && inChat
+  const dshActive = inChat && !active
   function requestClose(tab, event) {
     event.stopPropagation()
     if (tab.desktop) return workspace.desktop(tab.id)?.closeWindow()
@@ -82,12 +160,12 @@ function UnifiedTabs({ workspace }) {
   }
   return <div className="ah-unified-tabs">
     <div className="ah-unified-tablist" role="tablist" aria-label="主标签">
-      <button type="button" role="tab" className="ah-utab ah-utab-dsh" data-active={!agentActive || undefined}
-        aria-selected={!agentActive} title="DSH 原生对话" onClick={() => workspace.openConversationView()}>
+      <button type="button" role="tab" className="ah-utab ah-utab-dsh" data-active={dshActive || undefined}
+        aria-selected={dshActive} title="DSH 对话" onClick={() => workspace.openConversationView()}>
         <DshLogo size={18}/><span className="ah-cut">DSH 对话</span>
       </button>
       {state.tabs.map(tab => {
-        const selected = agentActive && tab === active
+        const selected = terminalActive && tab === active
         return <div className="ah-utab-wrap" key={tab.id} data-active={selected || undefined}>
           <button type="button" role="tab" className="ah-utab" aria-selected={selected} data-active={selected || undefined}
             {...(!tab.desktop ? sessionTrigger(workspace, tab, true) : {})}
@@ -142,11 +220,11 @@ function UnifiedTabsPortal({ workspace }) {
   return host ? createPortal(<UnifiedTabs workspace={workspace}/>, host) : null
 }
 
-function Console({ workspace, tab }) {
+function Console({ workspace, tab, drawer = false, onToggleDrawer }) {
   const host = useRef(null)
   const terminal = workspace.terminal(tab.id)
   useLayoutEffect(() => terminal.attach(host.current), [terminal])
-  useEffect(() => { terminal.focus() }, [terminal])
+  useEffect(() => { if (!drawer) terminal.focus() }, [drawer, terminal])
   const stopped = tab.status === 'exited' || tab.status === 'error'
   return <div className="ah-live">
     <div ref={host} className="ah-host" onClick={() => terminal.focus()}/>
@@ -155,6 +233,7 @@ function Console({ workspace, tab }) {
         <RotateCcw size={14}/>重新打开</button>
     </div>}
     <div className="ah-status">
+      {onToggleDrawer && <Tool icon={PanelLeft} label={drawer ? '收起会话列表' : '展开会话列表'} aria-pressed={drawer} onClick={onToggleDrawer}/>}
       <i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span>
       {tab.profileName && <><span className="ah-cut" title={tab.profileName}>{tab.profileName}</span><span className="ah-divider">/</span></>}
       <span className="ah-cut" title={tab.cwd}>{tab.cwd}</span><span className="ah-space"/>
@@ -168,15 +247,18 @@ function Console({ workspace, tab }) {
   </div>
 }
 
-function Panel({ workspace }) {
+function Panel({ workspace, manager = false }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
   const appsVisible = useSyncExternalStore(workspace.apps.subscribe, () => workspace.apps.snapshot().visible)
-  const active = state.tabs.find(tab => tab.id === state.active)
-  useEffect(() => { if (!active) workspace.refresh() }, [workspace, active])
+  const active = manager ? null : state.tabs.find(tab => tab.id === state.active)
+  const [drawer, setDrawer] = useState(false)
+  useEffect(() => { setDrawer(false) }, [state.active])
+  useEffect(() => { if (!active || drawer) workspace.refresh() }, [workspace, active, drawer])
   useLayoutEffect(() => {
-    if (active && !active.desktop) workspace.terminal(state.active)?.focus()
-  }, [state.active, workspace])
-  const open = (...args) => workspace.open(...args)
+    if (active && !active.desktop && !drawer) workspace.terminal(state.active)?.focus()
+  }, [state.active, drawer, workspace])
+  const open = (...args) => { setDrawer(false); workspace.open(...args) }
+  const listVisible = !active || drawer
   return <div className="ah-root" data-agent-hangar-view="">
     <div className="ah-body">
       {active?.desktop ? <>
@@ -187,8 +269,10 @@ function Panel({ workspace }) {
         </div>
         <DesktopPanel key={active.id} workspace={workspace} tab={active}
           obscured={!!(state.providerDialog || state.sessionMenu || appsVisible)}/>
-      </> : active ? <Console workspace={workspace} tab={active}/> : <div className="ah-home">
-        <Launcher workspace={workspace} state={state} open={open} drawer={false}/>
+      </> : active ? <Console workspace={workspace} tab={active} drawer={drawer} onToggleDrawer={() => setDrawer(!drawer)}/> : null}
+      {active && drawer && <button className="ah-veil" aria-label="收起导航" onClick={() => setDrawer(false)}/>}
+      {listVisible && <div className={active ? 'ah-aside' : 'ah-home'}>
+        <Launcher workspace={workspace} state={state} open={open} drawer={Boolean(active)}/>
       </div>}
     </div>
   </div>
@@ -229,7 +313,7 @@ export default {
       document.head.appendChild(style)
       const entries = [
         [{ name: 'shell.overlay', id: 'agent-hangar.sessions' }, () => <>
-          <UnifiedTabsPortal workspace={workspace}/>
+          <UnifiedTabsPortal workspace={workspace}/><ChatTerminalPortal workspace={workspace}/>
           <NativeSessions workspace={workspace}/><ProviderDialog workspace={workspace}/>
           <AppCenter workspace={workspace}/>
         </>],

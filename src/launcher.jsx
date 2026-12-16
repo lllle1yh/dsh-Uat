@@ -24,7 +24,7 @@ function age(time) {
   return new Date(time).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
 }
 
-function ProjectPicker({ workspace, cwd }) {
+function ProjectPicker({ workspace, cwd, projects = [] }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
@@ -57,6 +57,11 @@ function ProjectPicker({ workspace, cwd }) {
       <button className="ah-path" title="编辑项目路径" onClick={edit}>
         <span className="ah-cut" dir="ltr">{cwd || '输入目录路径'}</span><Pencil size={12}/>
       </button>
+      <select className="ah-project-select" aria-label="选择项目" title="从已知项目中选择"
+        value={cwd || ''} onChange={event => { if (event.target.value) workspace.project(event.target.value) }}>
+        {!cwd && <option value="">选择项目…</option>}
+        {projects.map(path => <option key={path} value={path}>{basename(path) || path} · {path}</option>)}
+      </select>
     </>}
     {error && <div role="alert">{error}</div>}
   </div>
@@ -165,6 +170,17 @@ export function Launcher({ workspace, state, open, drawer }) {
     } finally { setBatchBusy(false); setConfirmDelete(false) }
   }
   const available = agentList.filter(agent => agent.available !== false)
+  const knownProjects = useMemo(() => {
+    const seen = new Set()
+    const list = []
+    if (cwd) { seen.add(cwd); list.push(cwd) }
+    for (const item of history) {
+      if (!item.cwd || seen.has(item.cwd)) continue
+      seen.add(item.cwd)
+      list.push(item.cwd)
+    }
+    return list
+  }, [history, cwd])
   const { order, expanded } = state.projects
   const groups = useMemo(() => recentGroups(history, { query, provider, cwd, local, named }, order),
     [history, query, provider, cwd, local, named, order])
@@ -249,7 +265,7 @@ export function Launcher({ workspace, state, open, drawer }) {
     target.scrollIntoView({ block: 'nearest' })
   }
   return <div className={'ah-launcher' + (drawer ? ' ah-drawer' : '')} onKeyDown={navigateResults}>
-    <ProjectPicker key={provider} workspace={workspace} cwd={cwd}/>
+    <ProjectPicker key={provider} workspace={workspace} cwd={cwd} projects={knownProjects}/>
     <div className="ah-agent-heading"><strong>智能体</strong><span>{available.length}</span>
       <button className="ah-link" type="button" onClick={() => workspace.apps.agents()}><Plus size={15}/>管理智能体</button>
     </div>
@@ -294,6 +310,12 @@ export function Launcher({ workspace, state, open, drawer }) {
     </div>}
     {notice && <div className="ah-batch-note" role="status">{notice}</div>}
     <div className="ah-filters">
+      <select className="ah-filter-agent" aria-label="按智能体筛选会话" title="按智能体筛选下方会话"
+        value={provider} onChange={event => workspace.setProviderFilter(event.target.value)}>
+        <option value="">全部智能体</option>
+        {available.map(item => <option key={item.id} value={item.id}>{labels[item.id] || item.label || item.id}</option>)}
+        {provider && !available.some(item => item.id === provider) && <option value={provider}>{labels[provider] || provider}</option>}
+      </select>
       <div className="ah-query"><Search size={15}/>
         <input ref={search} type="text" aria-label="搜索会话或项目" placeholder="搜索会话或项目" value={query}
           onChange={e => workspace.filter({ query: e.target.value })}/>

@@ -14,8 +14,7 @@ function databasePath() {
   return join(base, 'opencode', 'opencode.db')
 }
 
-function openDatabase() {
-  const path = databasePath()
+function openDatabase(path = databasePath()) {
   if (!existsSync(path)) return null
   try {
     return new DatabaseSync(path, { readOnly: true })
@@ -25,8 +24,8 @@ function openDatabase() {
 }
 
 /** Primary sessions, newest first, in the same shape as the JSONL agents. */
-export function opencodeSessions(limit = 200) {
-  const db = openDatabase()
+export function sessionsFromSqlite(path, limit = 200) {
+  const db = openDatabase(path)
   if (!db) return []
   try {
     const rows = db
@@ -65,11 +64,11 @@ function parseJson(value) {
 }
 
 /** Message transcript for one OpenCode session; text parts only. */
-export function opencodeMessages(sessionId) {
+export function messagesFromSqlite(path, sessionId) {
   if (typeof sessionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,160}$/.test(sessionId)) {
     throw new Error('会话 ID 无效')
   }
-  const db = openDatabase()
+  const db = openDatabase(path)
   if (!db) return []
   try {
     const rows = db
@@ -112,3 +111,6 @@ export function opencodeMessages(sessionId) {
     }
   }
 }
+
+export const opencodeSessions = (limit = 200) => sessionsFromSqlite(databasePath(), limit)
+export const opencodeMessages = sessionId => messagesFromSqlite(databasePath(), sessionId)
