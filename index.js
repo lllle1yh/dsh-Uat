@@ -23,7 +23,7 @@
  * never takes the host down.
  */
 
-import { mkdir, mkdtemp, open, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, open, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { homedir, tmpdir } from 'node:os'
@@ -34,13 +34,15 @@ import { providers, changeProvider, localOptions, listModels } from './src/provi
 import { createDesktopHost } from './src/desktop-host.js'
 import { createAppLibrary } from './src/app-library.js'
 import { createSoftwareManager, softwareCliDir } from './src/software.js'
-import { searchDirs } from './src/software-windows.js'
+import { searchDirs, refreshSearchDirs } from './src/software-windows.js'
 import { allAgents, resolveAgent, saveCustomAgent, deleteCustomAgent, agentTokens } from './src/agents.js'
-import { opencodeSessions, opencodeMessages } from './src/opencode.js'
+import { opencodeSessions, opencodeMessages, opencodeDatabasePath, deleteSqliteSession } from './src/opencode.js'
 import { piSessions, piMessages, piRoot } from './src/pi.js'
 import { kimiSessions, kimiMessages, kimiRoot } from './src/kimi.js'
 import { zcodeSessions, zcodeMessages, zcodeDatabasePath } from './src/zcode.js'
 import { qwenSessions, qwenMessages, qwenRoot } from './src/qwen.js'
+import { copilotSessions, copilotMessages, copilotRoot, copilotSessionStateRoot } from './src/copilot.js'
+import { ampSessions, ampMessages, ampThreadsRoot } from './src/amp.js'
 
 /** Cordis service injection. */
 export const inject = ['webServer', 'subprocess']
@@ -139,6 +141,7 @@ function findExecutable(cmd) {
 }
 
 async function agentList() {
+  refreshSearchDirs()
   return (await allAgents()).map((agent) => {
     const location = findExecutable(agent.command)
     return {
@@ -344,6 +347,14 @@ async function listSessions(state, args) {
     const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
     return { agent: 'qwen', root: qwenRoot(), items: await qwenSessions(qwenRoot(), limit) }
   }
+  if (requested === 'copilot') {
+    const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
+    return { agent: 'copilot', root: copilotSessionStateRoot(), items: await copilotSessions(copilotRoot(), limit) }
+  }
+  if (requested === 'amp') {
+    const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
+    return { agent: 'amp', root: ampThreadsRoot(), items: await ampSessions(ampThreadsRoot(), limit) }
+  }
   if (requested !== 'claude' && requested !== 'codex') return { agent: requested, root: '', items: [] }
   const agentId = requested
   const limit = Math.min(Math.max(Number(args?.limit) || 60, 1), 200)
@@ -492,6 +503,14 @@ async function readSession(args) {
     const result = await qwenMessages(args?.path, qwenRoot())
     return { agent: 'qwen', ...result }
   }
+  if (requested === 'copilot') {
+    const result = await copilotMessages(args?.path, copilotRoot())
+    return { agent: 'copilot', ...result }
+  }
+  if (requested === 'amp') {
+    const result = await ampMessages(args?.path, ampThreadsRoot())
+    return { agent: 'amp', ...result }
+  }
   if (requested !== 'claude' && requested !== 'codex') return { agent: requested, path: '', title: '', messages: [] }
   const agentId = requested
   const file = String(args?.path ?? '')
@@ -519,21 +538,104 @@ async function readSession(args) {
 /* Session deletion                                                    */
 /* ------------------------------------------------------------------ */
 
-async function deleteSession(args) {
-  const agent = args?.agent
-  if (agent !== 'claude' && agent !== 'codex') throw new Error('仅支持删除本机 Claude Code / Codex 会话')
-  const file = typeof args?.path === 'string' ? args.path : ''
-  const root = agent === 'claude' ? CLAUDE_ROOT : CODEX_ROOT
+function sessionPathInRoot(root, file) {
   const target = resolve(file)
   const rel = file ? relative(resolve(root), target) : ''
   if (!rel || rel.startsWith('..') || rel.includes(':')) throw new Error('会话路径无效')
-  const info = await stat(target).catch(() => null)
-  if (!info?.isFile() || !target.toLowerCase().endsWith('.jsonl')) throw new Error('会话文件不存在或已删除')
+  return target
+}
+
+async function moveSessionToTrash(agent, target, recursive = false) {
   const trash = join(homedir(), '.dsh', 'agent-hangar', 'trash')
   await mkdir(trash, { recursive: true, mode: 0o700 })
-  const destination = join(trash, `${agent}-${Date.now()}-${basename(target)}`)
-  try { await rename(target, destination) } catch { await unlink(target) }
-  return { deleted: true }
+  const destination = join(trash, `${agent}-${Date.now()}-${randomUUID().slice(0, 8)}-${basename(target)}`)
+  try {
+    await rename(target, destination)
+  } catch (error) {
+    if (error.code === 'EXDEV') {
+      await cp(target, destination, { recursive })
+      await rm(target, { recursive: true, force: true })
+    } else if (!recursive) {
+      await unlink(target)
+    } else {
+      throw error
+    }
+  }
+  return destination
+}
+
+async function deleteSession(args) {
+  const agent = String(args?.agent || '')
+  const file = typeof args?.path === 'string' ? args.path : ''
+  if (agent === 'claude' || agent === 'codex') {
+    const target = sessionPathInRoot(agent === 'claude' ? CLAUDE_ROOT : CODEX_ROOT, file)
+    const info = await stat(target).catch(() => null)
+    if (!info?.isFile() || !target.toLowerCase().endsWith('.jsonl')) throw new Error('会话文件不存在或已删除')
+    await moveSessionToTrash(agent, target)
+    return { deleted: true }
+  }
+  if (agent === 'pi') {
+    const target = sessionPathInRoot(piRoot(), file)
+    const info = await stat(target).catch(() => null)
+    if (!info?.isFile() || !target.toLowerCase().endsWith('.jsonl')) throw new Error('会话文件不存在或已删除')
+    await moveSessionToTrash(agent, target)
+    return { deleted: true }
+  }
+  if (agent === 'qwen') {
+    const target = sessionPathInRoot(qwenRoot(), file)
+    const info = await stat(target).catch(() => null)
+    if (!info?.isFile() || !target.toLowerCase().endsWith('.jsonl')) throw new Error('会话文件不存在或已删除')
+    await moveSessionToTrash(agent, target)
+    const sidecar = target.replace(/\.jsonl$/i, '.title.json')
+    if (sidecar !== target && await stat(sidecar).catch(() => null).then(info => info?.isFile())) {
+      await moveSessionToTrash(agent, sidecar)
+    }
+    return { deleted: true }
+  }
+  if (agent === 'kimi') {
+    const target = sessionPathInRoot(kimiRoot(), file)
+    const info = await stat(target).catch(() => null)
+    if (!info?.isFile()) throw new Error('会话文件不存在或已删除')
+    const normalized = target.replace(/\\/g, '/')
+    let dir = null
+    if (normalized.toLowerCase().endsWith('/agents/main/wire.jsonl')) {
+      dir = resolve(target, '..', '..', '..')
+    } else if (basename(target).toLowerCase() === 'wire.jsonl') {
+      dir = resolve(target, '..')
+    }
+    if (!dir) throw new Error('会话路径无效')
+    const rel = relative(resolve(kimiRoot()), dir)
+    if (!rel || rel.startsWith('..') || rel.includes(':')) throw new Error('会话路径无效')
+    const folder = await stat(dir).catch(() => null)
+    if (!folder?.isDirectory()) throw new Error('会话目录不存在或已删除')
+    await moveSessionToTrash(agent, dir, true)
+    return { deleted: true }
+  }
+  if (agent === 'copilot') {
+    const target = sessionPathInRoot(copilotSessionStateRoot(), file)
+    const info = await stat(target).catch(() => null)
+    if (!info?.isFile()) throw new Error('会话文件不存在或已删除')
+    const dir = resolve(target, '..')
+    const rel = relative(resolve(copilotSessionStateRoot()), dir)
+    if (!rel || rel.startsWith('..') || rel.includes(':')) throw new Error('会话路径无效')
+    const folder = await stat(dir).catch(() => null)
+    if (!folder?.isDirectory()) throw new Error('会话目录不存在或已删除')
+    await moveSessionToTrash(agent, dir, true)
+    return { deleted: true }
+  }
+  if (agent === 'amp') {
+    const target = sessionPathInRoot(ampThreadsRoot(), file)
+    const info = await stat(target).catch(() => null)
+    if (!info?.isFile() || !target.toLowerCase().endsWith('.json')) throw new Error('会话文件不存在或已删除')
+    await moveSessionToTrash(agent, target)
+    return { deleted: true }
+  }
+  if (agent === 'opencode' || agent === 'zcode') {
+    const id = String(args?.id || args?.path || '').trim()
+    const dbPath = agent === 'opencode' ? opencodeDatabasePath() : zcodeDatabasePath()
+    return deleteSqliteSession(dbPath, id, agent)
+  }
+  throw new Error('该智能体暂不支持删除本机会话')
 }
 
 /* ------------------------------------------------------------------ */

@@ -46,11 +46,13 @@ export const builtinAgents = Object.freeze([
   },
   {
     id: 'copilot', label: 'GitHub Copilot CLI', command: 'copilot', npm: '@github/copilot',
-    homepage: 'https://github.com/github/copilot-cli', sessions: null,
+    homepage: 'https://github.com/github/copilot-cli', sessions: 'copilot',
+    resume: ['--resume={id}'],
   },
   {
     id: 'amp', label: 'Amp', command: 'amp', npm: '@sourcegraph/amp',
-    homepage: 'https://ampcode.com', sessions: null,
+    homepage: 'https://ampcode.com', sessions: 'amp',
+    resume: ['threads', 'continue', '{id}'], fork: ['threads', 'fork', '{id}'],
   },
 ])
 

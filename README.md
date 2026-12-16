@@ -67,8 +67,8 @@ dsh plugin --profile web remove @local/dsh-agent-hangar
 | 检测本机 CLI | 打开「管理智能体」后自动检查，或点右上角刷新；展开条目可查看路径与版本 |
 | 安装 / 更新 CLI | 在列表中点击安装或更新；支持 npm 时可选择安装目录，可设置每 6 小时检查与自动更新 |
 | 自定义工具 | 点「＋ 自定义」，填写名称、命令或绝对路径、可选参数；配置保存在本机，移除条目不会卸载程序 |
-| 切换服务商 | Claude Code、Codex 可选择「使用原有登录」、本地配置或 CC Switch；修改只影响之后新启动的进程 |
-| 会话管理 | 右键会话可置顶、重命名、归档、删除；启动页「最近会话」支持多选批量归档 / 置顶 / 删除 |
+| 切换服务商 | Claude Code、Codex 可选择「使用原有登录」、本地配置或 CC Switch；编辑时可获取模型列表，列表行可测试连接/获取模型；修改只影响之后新启动的进程 |
+| 会话管理 | 右键会话可置顶、重命名、归档、删除（支持全部已接入历史的智能体）；启动页「最近会话」支持多选批量归档 / 置顶 / 删除 |
 
 热门智能体目录随版本内置；自定义命令示例：名称 `My Agent`，命令 `my-agent` 或完整路径，参数 `--model demo`。不要把密钥写在参数里。npm 安装会优先使用你配置的 HTTPS 源，失败时自动回退官方源或 npmmirror，不修改全局 npm 配置。
 
@@ -83,7 +83,8 @@ dsh plugin --profile web remove @local/dsh-agent-hangar
 | ZCode | 支持 | SQLite（`~/.zcode/cli/db/db.sqlite`） | `--resume` |
 | Pi | 支持 | `~/.pi/agent/sessions` | `--session` / `--fork` |
 | Qwen Code | 支持 | `~/.qwen/projects/*/chats/*.jsonl` | `--resume` |
-| GitHub Copilot CLI、Amp | 支持启动 | 暂未接入 | 使用各自 CLI 的会话方式 |
+| GitHub Copilot CLI | 支持 | `~/.copilot/session-state/*/events.jsonl` | `--resume=<id>` |
+| Amp | 支持 | 旧版本地缓存 `~/.local/share/amp/threads/*.json`（当前云端同步版本可能无本地文件） | `amp threads continue <id>`，支持分叉 |
 | 自定义命令 | 需本机可执行 | 暂未接入 | 可配置带 `{id}` 的续聊参数模板 |
 
 智能体自身负责登录、模型、工具调用与审批；插件不代理模型请求。能检测到命令不代表已经登录。OpenCode 在设置了 `XDG_DATA_HOME` 时以该变量为准。

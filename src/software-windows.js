@@ -1,5 +1,5 @@
 import { builtinAgents } from './agents.js'
-import { spawn, execFile } from 'node:child_process'
+import { spawn, execFile, execFileSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -85,11 +85,47 @@ function npmRunner() {
   return null
 }
 
+let registryDirs = []
+let registryCheckedAt = 0
+const registryTtl = 10_000
+
+// DSH inherits PATH when it starts; read the latest persisted Windows PATH so
+// CLIs installed while DSH is running are detected without an app restart.
+function readRegistryPathDirs() {
+  if (process.platform !== 'win32') return []
+  const reg = system('reg.exe')
+  const result = []
+  for (const key of ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment']) {
+    let output = ''
+    try {
+      output = execFileSync(reg, ['query', key, '/v', 'Path'], {
+        encoding: 'utf8', windowsHide: true, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'],
+      })
+    } catch { continue }
+    for (const line of output.split(/\r?\n/)) {
+      const match = line.match(/^\s*Path\s+REG_[A-Z_]+\s+(.+)$/i)
+      if (!match) continue
+      const expanded = match[1].trim().replace(/%([^%]+)%/g, (text, name) => process.env[name] ?? text)
+      for (const part of expanded.split(';')) result.push(part.trim().replace(/^"|"$/g, ''))
+    }
+  }
+  return result
+}
+
+export function refreshSearchDirs() {
+  if (process.platform !== 'win32') return
+  const now = Date.now()
+  if (now - registryCheckedAt < 2000) return
+  registryCheckedAt = now
+  registryDirs = readRegistryPathDirs()
+}
+
 export function searchDirs() {
+  if (process.platform === 'win32' && Date.now() - registryCheckedAt > registryTtl) refreshSearchDirs()
   const local = process.env.LOCALAPPDATA
   const roaming = process.env.APPDATA
   const prefix = process.env.npm_config_prefix || process.env.NPM_CONFIG_PREFIX
-  const dirs = [...paths(), prefix, roaming && join(roaming, 'npm'),
+  const dirs = [...paths(), ...registryDirs, prefix, roaming && join(roaming, 'npm'),
     join(homedir(), '.local', 'bin'), join(homedir(), '.opencode', 'bin'),
     join(homedir(), '.bun', 'bin'), join(homedir(), 'scoop', 'shims'),
     local && join(local, 'Microsoft', 'WinGet', 'Links'), local && join(local,'pnpm'),
@@ -206,6 +242,7 @@ export function runProcess(command, args, { signal, timeout = 15000, progress } 
 
 export async function inventory(signal, preferred = {}) {
   if (process.platform !== 'win32') return { unsupported: true }
+  refreshSearchDirs()
   const winget = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Microsoft', 'WindowsApps', 'winget.exe')
   // Windows app execution aliases may be launchable even when stat() says ENOENT.
   const runner = await runProcess(winget, ['--version'], { signal, timeout: 4000 }).catch(() => '')

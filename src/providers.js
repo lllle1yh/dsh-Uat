@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile, access } from 'node:fs/prom
 import { join, isAbsolute, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { claudeModels, efforts, launchOptions, listProfiles, validEndpoint } from './cc-switch.js'
+import { claudeModels, efforts, launchOptions, listProfiles, profileOptions, validEndpoint } from './cc-switch.js'
 
 const windows = process.platform === 'win32'
 const storage = () => join(homedir(), '.dsh', 'agent-hangar')
@@ -204,19 +204,44 @@ function modelHttpError(status) {
   return '服务商返回错误（HTTP ' + status + '）'
 }
 
+function codexBaseUrl(args = []) {
+  for (const arg of args) {
+    const match = String(arg).match(/^model_providers\.hangar_cc\.base_url='([^']+)'$/)
+    if (match) return match[1]
+  }
+  return ''
+}
+
 export async function listModels(args = {}, request = fetch) {
   const agent = String(args?.agent || '')
   if (!supported(agent)) throw new Error('仅支持 Claude Code 和 Codex 服务商')
-  const endpoint = typeof args.endpoint === 'string' ? args.endpoint.trim() : ''
-  if (!validEndpoint(endpoint)) throw new Error('请先填写有效的接口地址')
+  let endpoint = typeof args.endpoint === 'string' ? args.endpoint.trim() : ''
   let key = typeof args.apiKey === 'string' ? args.apiKey.trim() : ''
-  if (!key && typeof args.id === 'string' && args.id) {
-    const row = (await localRows()).find(item => item.agent === agent && item.id === args.id)
-    if (row && row.endpoint === endpoint) key = await decryptRowKey(row)
+  let auth = agent === 'claude' && args.auth === 'api-key' ? 'api-key' : 'bearer'
+  if (typeof args.id === 'string' && args.id) {
+    if (args.id.startsWith('local:')) {
+      const row = (await localRows()).find(item => item.agent === agent && item.id === args.id)
+      if (row) {
+        if (!endpoint) endpoint = row.endpoint
+        if (!key && row.endpoint === endpoint) key = await decryptRowKey(row)
+        if (agent === 'claude' && !args.auth && row.auth) auth = row.auth === 'api-key' ? 'api-key' : 'bearer'
+      }
+    } else if (/^[a-f0-9]{64}$/.test(args.id)) {
+      try {
+        const options = await profileOptions(agent, args.id)
+        if (!endpoint) endpoint = agent === 'claude' ? (options.env?.ANTHROPIC_BASE_URL || '') : codexBaseUrl(options.args)
+        if (!key) key = agent === 'claude'
+          ? (options.env?.ANTHROPIC_API_KEY || options.env?.ANTHROPIC_AUTH_TOKEN || '')
+          : (options.env?.HANGAR_CODEX_KEY || '')
+        if (agent === 'claude' && !args.auth) auth = options.env?.ANTHROPIC_API_KEY ? 'api-key' : 'bearer'
+      } catch {
+        throw new Error('所选服务商配置不可用，请刷新后重试')
+      }
+    }
   }
+  if (!validEndpoint(endpoint)) throw new Error('请先填写有效的接口地址')
   if (!key) throw new Error('请先填写 API Key，再获取模型列表')
   if (key.length > 8192 || /\s/.test(key)) throw new Error('请填写不含空格的密钥')
-  const auth = agent === 'claude' && args.auth === 'api-key' ? 'api-key' : 'bearer'
   const headers = { Accept: 'application/json' }
   if (agent === 'claude') {
     headers['anthropic-version'] = '2023-06-01'

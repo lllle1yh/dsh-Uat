@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { syncBuiltinESMExports } from 'node:module'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtemp, rm, readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import { join } from 'node:path'
 import { changeProvider, localOptions, listModels } from '../src/providers.js'
@@ -54,7 +55,9 @@ test('native auth, alias models, and reasoning survive encrypted local round tri
 
 test('CC Switch templates expose only whitelisted fields and omit private URL paths', async t => {
   const dir = await isolated(t)
-  const db = new DatabaseSync(join(dir, 'cc-switch.db'))
+  const ccDir = join(dir, '.cc-switch')
+  await mkdir(ccDir, { recursive: true })
+  const db = new DatabaseSync(join(ccDir, 'cc-switch.db'))
   try {
     db.exec('create table providers(id, app_type, name, settings_config, meta, is_current, sort_index)')
     const insert = db.prepare('insert into providers values (?, ?, ?, ?, ?, ?, ?)')
@@ -64,16 +67,23 @@ test('CC Switch templates expose only whitelisted fields and omit private URL pa
     const codex = { auth: { OPENAI_API_KEY: 'sample-codex' },
       config: 'model="example"\nmodel_provider="demo"\nmodel_reasoning_effort="high"\n[model_providers.demo]\nbase_url="https://example.invalid/v1"\nwire_api="responses"' }
     insert.run('2', 'codex', 'Example', JSON.stringify(codex), '{}', 1, 2)
-    const rows = await listProfiles(dir, true)
+    const rows = await listProfiles(ccDir, true)
     assert.doesNotMatch(JSON.stringify(rows), /private-path|ignored|sample-|ANTHROPIC_API_KEY|OPENAI_API_KEY|settings_config/)
     assert.equal(rows[0].auth, 'api-key')
     assert.equal(rows[0].sonnet, 'sonnet')
     assert.equal(rows[0].endpoint, undefined)
     assert.equal(rows[1].effort, 'high')
     assert.equal(rows[1].endpoint, base.endpoint)
-    assert.equal((await listProfiles(dir))[1].endpoint, undefined)
+    assert.equal((await listProfiles(ccDir))[1].endpoint, undefined)
     const args = launchOptions({ app_type: 'codex', settings_config: JSON.stringify(codex) })
     assert.ok(args.args.includes("model_reasoning_effort='high'"))
+    const selection = createHash('sha256').update(JSON.stringify(['claude', '1'])).digest('hex')
+    const models = await listModels({ agent: 'claude', id: selection }, async (url, init) => {
+      assert.equal(url, 'https://example.invalid/private-path/v1/models')
+      assert.equal(init.headers['x-api-key'], 'sample-claude')
+      return { status: 200, ok: true, text: async () => JSON.stringify({ data: [{ id: 'claude-demo' }] }) }
+    })
+    assert.deepEqual(models.models, ['claude-demo'])
   } finally { db.close() }
 })
 

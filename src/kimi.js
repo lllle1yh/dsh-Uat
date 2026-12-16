@@ -129,21 +129,23 @@ export async function kimiSessions(root = kimiRoot(), limit = 60) {
   const items = []
   for (const row of rows) {
     if (items.length >= limit) break
-    const raw = await readText(row.file)
-    if (!raw) continue
-    const parsed = parseKimiWire(raw)
-    if (!parsed.title) continue
-    const cwd = index.get(row.id)?.workDir || ''
-    items.push({
-      id: row.id,
-      path: row.file,
-      title: parsed.title,
-      cwd,
-      project: basename(cwd || ''),
-      updatedAt: row.mtimeMs,
-      size: row.size,
-      named: false,
-    })
+    try {
+      const raw = await readText(row.file)
+      if (!raw) continue
+      const parsed = parseKimiWire(raw)
+      if (!parsed.title) continue
+      const cwd = index.get(row.id)?.workDir || ''
+      items.push({
+        id: row.id,
+        path: row.file,
+        title: parsed.title,
+        cwd,
+        project: basename(cwd || ''),
+        updatedAt: row.mtimeMs,
+        size: row.size,
+        named: false,
+      })
+    } catch { /* skip unreadable session */ }
   }
   return items
 }

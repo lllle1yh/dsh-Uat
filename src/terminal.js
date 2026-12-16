@@ -60,9 +60,14 @@ export function createTerminal(tab, options = {}, update = () => {}) {
     return true
   }
   term.attachCustomKeyEventHandler(onKey)
+  let inputHookAt = 0
   term.onData(data => {
     forwarded = true
     connection?.input(data)
+    if (typeof options.onInput === 'function') {
+      const now = Date.now()
+      if (now - inputHookAt > 150) { inputHookAt = now; try { options.onInput() } catch { /* ignore */ } }
+    }
   })
   function ime(event) {
     if (!key229 || event.isComposing || event.inputType !== 'insertText' || !event.data) return

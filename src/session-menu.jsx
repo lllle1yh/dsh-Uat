@@ -45,7 +45,8 @@ function Popup({ workspace, state, menu }) {
   const [error, setError] = useState('')
   const [name, setName] = useState(item.title)
   const canResume = tab || !!id && state.agents[item.agent] === true
-  const canDelete = !tab && !!id && !!item.path && (item.agent === 'claude' || item.agent === 'codex')
+  const deletableAgents = ['claude', 'codex', 'opencode', 'pi', 'kimi', 'zcode', 'qwen', 'copilot', 'amp']
+  const canDelete = !tab && !!id && deletableAgents.includes(item.agent)
   const forkable = !!id && state.agents[item.agent] === true &&
     (state.sessionFork === true || state.sessionFork?.[item.agent])
   const noId = '尚未取得原生会话 ID'
@@ -165,7 +166,7 @@ function Popup({ workspace, state, menu }) {
       {row('apps', SquareArrowOutUpRight, '在应用中打开')}
       <hr/>
       {row('archive', flags.archived ? ArchiveRestore : Archive, flags.archived ? '恢复会话' : '归档会话', 'A')}
-      {row('delete', Trash2, '删除会话', '', !canDelete && (tab ? '终端标签请在标签上关闭' : !id ? noId : '仅支持删除本机 Claude Code / Codex 会话'))}
+      {row('delete', Trash2, '删除会话', '', !canDelete && (tab ? '终端标签请在标签上关闭' : !id ? noId : '暂不支持删除该智能体的本机会话'))}
     </>}
     {error && <div role="alert">{error}</div>}
   </div>

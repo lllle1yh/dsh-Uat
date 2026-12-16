@@ -73,27 +73,29 @@ export async function qwenSessions(root = qwenRoot(), limit = 60) {
   const items = []
   for (const row of stats) {
     if (items.length >= limit) break
-    const raw = await readText(row.file)
-    if (!raw) continue
-    const parsed = parseQwenTranscript(raw)
-    const id = parsed.id || basename(row.file, '.jsonl')
-    if (!id || !parsed.title) continue
-    let named = false
-    let title = parsed.title
     try {
-      const sidecar = JSON.parse(await readText(row.file.replace(/\.jsonl$/, '.title.json'), 64 * 1024))
-      if (typeof sidecar?.displayName === 'string' && sidecar.displayName.trim()) { title = sidecar.displayName.trim(); named = true }
-    } catch { /* no sidecar */ }
-    items.push({
-      id,
-      path: row.file,
-      title,
-      cwd: parsed.cwd,
-      project: basename(parsed.cwd || ''),
-      updatedAt: row.mtimeMs,
-      size: row.size,
-      named,
-    })
+      const raw = await readText(row.file)
+      if (!raw) continue
+      const parsed = parseQwenTranscript(raw)
+      const id = parsed.id || basename(row.file, '.jsonl')
+      if (!id || !parsed.title) continue
+      let named = false
+      let title = parsed.title
+      try {
+        const sidecar = JSON.parse(await readText(row.file.replace(/\.jsonl$/, '.title.json'), 64 * 1024))
+        if (typeof sidecar?.displayName === 'string' && sidecar.displayName.trim()) { title = sidecar.displayName.trim(); named = true }
+      } catch { /* no sidecar */ }
+      items.push({
+        id,
+        path: row.file,
+        title,
+        cwd: parsed.cwd,
+        project: basename(parsed.cwd || ''),
+        updatedAt: row.mtimeMs,
+        size: row.size,
+        named,
+      })
+    } catch { /* skip unreadable session */ }
   }
   return items
 }

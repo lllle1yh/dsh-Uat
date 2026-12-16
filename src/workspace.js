@@ -11,6 +11,7 @@ const profileAgents = ['claude', 'codex']
 const historyTtl = 15_000
 const initialFilters = { query: '', provider: '', local: false, named: false }
 export const basename = path => path?.split(/[\\/]/).filter(Boolean).pop() || path || ''
+const dirKeyOf = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
 function read(name) {
   try { return localStorage.getItem('dsh-agent-hangar:' + name) } catch { return null }
@@ -202,38 +203,50 @@ export function createWorkspace(ctx, options = {}) {
     }
   }
   function stopWatch(id) {
-    const timer = sessionWatch.get(id)
-    if (timer) clearTimeout(timer)
+    const entry = sessionWatch.get(id)
+    if (entry?.timer) clearTimeout(entry.timer)
     sessionWatch.delete(id)
   }
+  function pokeWatch(id) {
+    const entry = sessionWatch.get(id)
+    if (!entry) return
+    if (!state.tabs.some(tab => tab.id === id) || state.tabs.find(tab => tab.id === id)?.resumeId) return
+    if (entry.timer) clearTimeout(entry.timer)
+    entry.timer = setTimeout(() => entry.check(), 1500)
+  }
   function watchNewSession(id, agent, cwd, startedAt, baseline) {
-    const delays = [2000, 5000, 10000, 20000, 30000, 60000]
-    const dir = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-    const target = dir(cwd)
+    const delays = [2000, 5000, 10000, 20000, 30000, 60000, 120000, 180000]
+    const target = dirKeyOf(cwd)
     let step = 0
-    const check = async () => {
-      sessionWatch.delete(id)
-      if (disposed || !state.tabs.some(tab => tab.id === id)) return
-      const tab = state.tabs.find(item => item.id === id)
-      if (tab.resumeId) return
+    const entry = { timer: null, check: null }
+    const schedule = delay => {
+      if (entry.timer) clearTimeout(entry.timer)
+      entry.timer = setTimeout(() => { void entry.check() }, delay)
+    }
+    entry.check = async () => {
+      if (disposed) return stopWatch(id)
+      const currentTab = state.tabs.find(tab => tab.id === id)
+      if (!currentTab) return stopWatch(id)
+      if (currentTab.resumeId) return stopWatch(id)
       try {
         const { items } = await api('sessions', { agent, limit: 30 })
         if (disposed) return
         const match = (items || []).find(item => item && item.id && !baseline.has(item.id) &&
-          dir(item.cwd) === target && typeof item.updatedAt === 'number' && item.updatedAt >= startedAt - 2000)
-        const current = state.tabs.find(item => item.id === id)
+          dirKeyOf(item.cwd) === target && typeof item.updatedAt === 'number' && item.updatedAt >= startedAt - 2000)
+        const current = state.tabs.find(tab => tab.id === id)
         if (match && current && !current.resumeId) {
-          persist(state.tabs.map(item => item.id === id ? { ...item, resumeId: match.id } : item), state.active)
+          persist(state.tabs.map(tab => tab.id === id ? { ...tab, resumeId: match.id } : tab), state.active)
+          stopWatch(id)
           return
         }
       } catch { /* try again later */ }
-      if (step < delays.length && state.tabs.some(tab => tab.id === id) && !state.tabs.find(tab => tab.id === id)?.resumeId) {
-        const timer = setTimeout(check, delays[step++])
-        sessionWatch.set(id, timer)
-      }
+      if (state.tabs.some(tab => tab.id === id) && !state.tabs.find(tab => tab.id === id)?.resumeId) {
+        if (step < delays.length) schedule(delays[step++])
+        else schedule(300000)
+      } else stopWatch(id)
     }
-    const timer = setTimeout(check, delays[step++])
-    sessionWatch.set(id, timer)
+    sessionWatch.set(id, entry)
+    schedule(delays[step++])
   }
   function open({ agent, cwd, resumeId, title, forkSource }, replaceId = null, previousItem = null, restoring = false) {
     if (!cwd || typeof agent !== 'string' || !agent) return
@@ -255,12 +268,13 @@ export function createWorkspace(ctx, options = {}) {
     }
     if (resumeId) markRead({ agent, id: resumeId }, false)
     showConversationView()
-    const tab = { id, agent, cwd, resumeId, forkSource, title: label, status: 'starting', profileId, profileName: profile?.name }
+    const tab = { id, agent, cwd, resumeId, forkSource, title: label, status: 'starting', profileId, profileName: profile?.name, startedAt: Date.now() }
     const terminal = createTerminal(tab, {
       font: state.font,
       theme: state.terminalTheme,
       saveImage: payload => api('saveImage', payload),
       setShortcuts,
+      onInput: () => pokeWatch(id),
       notice: (text, error) => tabNotice(id, text, error),
     }, (status, message) => {
       if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message } : t) })
@@ -362,7 +376,20 @@ export function createWorkspace(ctx, options = {}) {
       project(history.find(s => s.cwd && (!provider || provider === s.agent))?.cwd)
     }
     originals = history
+    const captured = new Map()
+    for (const tab of state.tabs) {
+      if (tab.desktop || tab.resumeId || typeof tab.startedAt !== 'number') continue
+      const target = dirKeyOf(tab.cwd)
+      const match = history.find(item => item.agent === tab.agent && dirKeyOf(item.cwd) === target &&
+        typeof item.updatedAt === 'number' && item.updatedAt >= tab.startedAt - 2000)
+      if (match) captured.set(tab.id, match.id)
+    }
     patch({ ...projectHistory(originals, state.sessionFlags), errors, busy: false, agents, agentList })
+    if (captured.size) {
+      const tabs = state.tabs.map(tab => captured.has(tab.id) ? { ...tab, resumeId: captured.get(tab.id) } : tab)
+      persist(tabs, state.active)
+      for (const id of captured.keys()) stopWatch(id)
+    }
     if (refreshPending) { refreshPending = false; await refresh(true) }
   }
   const apps = createAppCenter({
@@ -500,9 +527,9 @@ export function createWorkspace(ctx, options = {}) {
       const errors = []
       const deleted = []
       for (const item of items || []) {
-        if (!item?.path) { errors.push((item?.title || item?.id || '会话') + '：缺少本地会话文件'); continue }
+        if (!item?.path && !item?.id) { errors.push((item?.title || item?.id || '会话') + '：缺少本地会话信息'); continue }
         try {
-          await api('deleteSession', { agent: item.agent, path: item.path })
+          await api('deleteSession', { agent: item.agent, path: item.path || '', id: item.id || '', cwd: item.cwd || '' })
           deleted.push(item)
         } catch (error) {
           errors.push((item.title || item.id || '会话') + '：' + error.message)
@@ -569,7 +596,7 @@ export function createWorkspace(ctx, options = {}) {
     dispose() {
       saveOpenTabs(state.tabs, state.active)
       disposed = true
-      for (const timer of sessionWatch.values()) clearTimeout(timer)
+      for (const entry of sessionWatch.values()) if (entry?.timer) clearTimeout(entry.timer)
       sessionWatch.clear()
       if (conversationSyncTimer) { clearTimeout(conversationSyncTimer); conversationSyncTimer = null }
       if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null }

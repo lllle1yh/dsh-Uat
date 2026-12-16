@@ -11,12 +11,17 @@ const presetOptions = {
     { id: 'custom', name: '自定义' },
     { id: 'official', name: 'Anthropic', endpoint: 'https://api.anthropic.com', auth: 'api-key' },
     { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/anthropic', auth: 'bearer' },
+    { id: 'kimi', name: 'Kimi Code', endpoint: 'https://api.moonshot.cn/anthropic', auth: 'bearer' },
+    { id: 'zhipu', name: '智谱 GLM', endpoint: 'https://open.bigmodel.cn/api/anthropic', auth: 'bearer' },
     { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080', auth: 'bearer' },
   ],
   codex: [
     { id: 'custom', name: '自定义' },
     { id: 'official', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', auth: 'bearer' },
     { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', auth: 'bearer' },
+    { id: 'kimi', name: 'Kimi Code', endpoint: 'https://api.moonshot.cn/v1', auth: 'bearer' },
+    { id: 'zhipu', name: '智谱 GLM', endpoint: 'https://open.bigmodel.cn/api/paas/v4', auth: 'bearer' },
+    { id: 'qwen', name: 'Qwen Code', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', auth: 'bearer' },
     { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080/v1', auth: 'bearer' },
   ],
 }
@@ -158,6 +163,8 @@ function Manager({ workspace, agent }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [stars, setStars] = useState(readStars)
+  const [checkingId, setCheckingId] = useState('')
+  const [modelNote, setModelNote] = useState(null)
   const selected = state.choices[agent] || ''
   const rows = state.profiles.filter(profile => profile.agent === agent)
   const needle = query.trim().toLowerCase()
@@ -171,7 +178,22 @@ function Manager({ workspace, agent }) {
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  function reset() { setError(''); setEdit(null); setRemove(null) }
+  function reset() { setError(''); setEdit(null); setRemove(null); setModelNote(null) }
+  async function checkModels(row) {
+    if (checkingId || pending) return
+    setCheckingId(row.id)
+    setModelNote(null)
+    try {
+      const result = await workspace.providerModels({ agent, id: row.id })
+      const models = Array.isArray(result?.models) ? result.models : []
+      const preview = models.slice(0, 3).join('、') + (models.length > 3 ? ' 等' : '')
+      setModelNote({ id: row.id, text: '连接成功 · ' + models.length + ' 个模型：' + preview })
+    } catch (err) {
+      setModelNote({ id: row.id, text: /unknown method/i.test(err?.message || '') ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(err?.message || err), error: true })
+    } finally {
+      setCheckingId('')
+    }
+  }
   function toggleStar(id) {
     const next = new Set(stars)
     if (next.has(id)) next.delete(id)
@@ -199,7 +221,8 @@ function Manager({ workspace, agent }) {
     const isDefault = selected === row.id
     const detail = [row.model, row.endpoint, row.current ? 'CC Switch 当前' : ''].filter(Boolean).join(' · ')
     const star = stars.has(row.id)
-    return <div key={row.id} className="ah-provider-item" data-selected={isDefault}>
+    return <div key={row.id}>
+      <div className="ah-provider-item" data-selected={isDefault}>
       <IconButton label={(star ? '取消收藏 ' : '收藏 ') + row.name} aria-pressed={star} icon={Star} onClick={() => toggleStar(row.id)}/>
       <button className="ah-provider-choose" disabled={!row.available || pending} aria-pressed={isDefault}
         title={row.available ? '设为默认 · ' + row.name : '需在 CC Switch 启用并选择「使用原有登录」'} onClick={() => choose(row)}>
@@ -209,10 +232,14 @@ function Manager({ workspace, agent }) {
         {!row.available ? <em>需代理或登录</em> : isDefault ? <><Check size={14}/><em>默认</em></> : <em>设为默认</em>}
       </button>
       {state.canSave && row.available && <IconButton icon={Copy} label={'复制配置 ' + row.name} disabled={pending} onClick={() => duplicate(row)}/>}
+      <IconButton icon={RefreshCw} label={'测试连接并获取模型 · ' + row.name} disabled={pending || checkingId === row.id || !row.available}
+        onClick={() => { void checkModels(row) }}/>
       {row.local && <>
         <IconButton icon={Pencil} label={'编辑 ' + row.name} disabled={pending} onClick={() => { reset(); setEdit(row) }}/>
         <IconButton icon={Trash2} label={'删除 ' + row.name} disabled={pending} onClick={() => { reset(); setRemove(row) }}/>
       </>}
+      </div>
+      {modelNote?.id === row.id && <p className="ah-provider-model-note" role={modelNote.error ? 'alert' : 'status'}>{modelNote.text}</p>}
     </div>
   }
   const heading = edit ? edit.id ? '编辑服务商' : edit.copy ? '复制配置' : '添加服务商' : remove ? '删除服务商' : '管理服务商'
