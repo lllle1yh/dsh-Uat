@@ -24,6 +24,7 @@ dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入 D
 
 - 在一个 DSH 窗口内切换 Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code 等本地 CLI 终端。
 - 支持读取本机历史会话，并在原始项目目录续聊或分叉；支持置顶、重命名、归档、删除（移到 `~/.dsh/agent-hangar/trash`）以及多选批量操作。
+- 重启 DSH 后自动恢复上次打开的终端标签，并用会话 ID 继续原对话；新启动会话也会自动记录会话 ID。
 - 终端支持主题跟随 DSH 明暗或自定义 ANSI 配色、字号调整、`Ctrl+V` 粘贴图片并插入路径。
 - 「智能体」管理页自动检测本机已安装的 CLI（扫描 `PATH` 与插件托管目录），支持 npm / WinGet 安装更新、自定义命令以及按智能体筛选历史会话。
 - Claude Code、Codex 可在启动时选择「使用原有登录」或插件管理/CC Switch 服务商配置；其他 CLI 使用各自的登录与配置。

@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 import { runInNewContext } from 'node:vm'
 
 // Exercise the actual workspace without creating an xterm or a native window.
-async function workspace(t) {
+async function workspace(t, sharedStorage) {
   const bundle = await build({
     absWorkingDir: import.meta.dirname, entryPoints: ['../src/workspace.js'],
     write: false, bundle: true, format: 'iife', globalName: 'hangar',
@@ -17,7 +17,7 @@ async function workspace(t) {
       }))
     } }],
   })
-  const storage = new Map()
+  const storage = sharedStorage || new Map()
   const api = runInNewContext(bundle.outputFiles[0].text + '\nhangar', {
     crypto: globalThis.crypto, clearTimeout, setTimeout,
     localStorage: { getItem: key => storage.get(key), setItem: (k,v) => storage.set(k,v) },
@@ -53,4 +53,22 @@ test('only agent navigation changes the workspace scope, even when revisiting an
   ws.startInProject('claude', 'C:/other', {id:'a1', title:'Claude'})
   assert.equal(ws.snapshot().filters.query, 'demo')
   assert.equal(provider(), '')
+})
+
+
+test('open terminal tabs restore after workspace recreation with their active tab', async t => {
+  const storage = new Map()
+  const first = await workspace(t, storage)
+  first.startInProject('claude', 'C:/project', { id: 's1', title: 'Claude session' })
+  const claudeId = first.snapshot().active
+  first.startInProject('codex', 'C:/other', { id: 's2', title: 'Codex session' })
+  first.select(claudeId)
+  first.dispose()
+  const second = await workspace(t, storage)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const state = second.snapshot()
+  assert.equal(state.tabs.length, 2)
+  assert.equal(JSON.stringify(state.tabs.map(tab => [tab.agent, tab.resumeId])), JSON.stringify([['claude', 's1'], ['codex', 's2']]))
+  const active = state.tabs.find(tab => tab.id === state.active)
+  assert.equal(active?.resumeId, 's1')
 })

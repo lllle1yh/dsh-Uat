@@ -32,6 +32,20 @@ function previous() {
   } catch { return [] }
 }
 
+function readOpenTabs() {
+  try {
+    const raw = JSON.parse(read('open-tabs-v1') || 'null')
+    const rows = Array.isArray(raw) ? raw : Array.isArray(raw?.tabs) ? raw.tabs : []
+    const tabs = rows.filter(t => t && typeof t.agent === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(t.agent) &&
+      typeof t.cwd === 'string' && t.cwd && typeof t.title === 'string' &&
+      (t.resumeId == null || typeof t.resumeId === 'string'))
+      .slice(0, 20)
+      .map(t => ({ id: typeof t.id === 'string' ? t.id : '', agent: t.agent, cwd: t.cwd,
+        title: t.title || basename(t.cwd), resumeId: typeof t.resumeId === 'string' && t.resumeId ? t.resumeId : undefined }))
+    return { tabs, active: typeof raw?.active === 'string' ? raw.active : null }
+  } catch { return { tabs: [], active: null } }
+}
+
 export function createWorkspace(ctx, options = {}) {
   const openView = typeof options.openView === 'function' ? options.openView : () => {}
   const openConversation = typeof options.openConversation === 'function' ? options.openConversation : () => {}
@@ -42,6 +56,10 @@ export function createWorkspace(ctx, options = {}) {
   const desktops = new Map()
   const views = new Map()
   const noticeTimers = new Map()
+  const savedOpenTabs = readOpenTabs()
+  const sessionWatch = new Map()
+  let disposed = false
+  let restoreTimer = null
   let originals = []
   const dirKey = agent => agent ? 'cwd:' + agent : 'cwd'
   let refreshPending = false
@@ -76,9 +94,16 @@ export function createWorkspace(ctx, options = {}) {
     if (state.dshView !== 'chat') patch({ dshView: 'chat' })
     openConversation()
   }
+  function saveOpenTabs(tabs, active) {
+    const rows = tabs.filter(tab => !tab.desktop && typeof tab.agent === 'string' && tab.cwd && typeof tab.title === 'string')
+      .slice(0, 20)
+      .map(({ id, agent, cwd, title, resumeId }) => ({ id, agent, cwd, title, resumeId: typeof resumeId === 'string' ? resumeId : undefined }))
+    save('open-tabs-v1', JSON.stringify({ active: typeof active === 'string' ? active : null, tabs: rows }))
+  }
   function persist(tabs, active, previous = state.previous) {
     const saved = [...tabs.filter(tab => !tab.desktop), ...previous].map(({ agent, cwd, title, resumeId }) => ({ agent, cwd, title, resumeId }))
     save('tabs', JSON.stringify(saved))
+    saveOpenTabs(tabs, active)
     patch({ tabs, active, previous })
   }
   function updateProjects(changes) {
@@ -132,6 +157,7 @@ export function createWorkspace(ctx, options = {}) {
     const tab = state.tabs.find(t => t.id === id)
     if (tab && !tab.desktop) markRead(tab, true)
     patch({ active: id, ...(tab && !tab.desktop && rememberProject(tab.agent, tab.cwd)) })
+    saveOpenTabs(state.tabs, id)
     if (id) terminals.get(id)?.focus()
   }
   function showDesktop(app, name) {
@@ -155,11 +181,45 @@ export function createWorkspace(ctx, options = {}) {
       if (provider === state.filters.provider) patch({ cwd: cwd.trim() })
     }
   }
-  function open({ agent, cwd, resumeId, title, forkSource }, replaceId = null, previousItem = null) {
+  function stopWatch(id) {
+    const timer = sessionWatch.get(id)
+    if (timer) clearTimeout(timer)
+    sessionWatch.delete(id)
+  }
+  function watchNewSession(id, agent, cwd, startedAt, baseline) {
+    const delays = [2000, 5000, 10000, 20000, 30000, 60000]
+    const dir = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    const target = dir(cwd)
+    let step = 0
+    const check = async () => {
+      sessionWatch.delete(id)
+      if (disposed || !state.tabs.some(tab => tab.id === id)) return
+      const tab = state.tabs.find(item => item.id === id)
+      if (tab.resumeId) return
+      try {
+        const { items } = await api('sessions', { agent, limit: 30 })
+        if (disposed) return
+        const match = (items || []).find(item => item && item.id && !baseline.has(item.id) &&
+          dir(item.cwd) === target && typeof item.updatedAt === 'number' && item.updatedAt >= startedAt - 2000)
+        const current = state.tabs.find(item => item.id === id)
+        if (match && current && !current.resumeId) {
+          persist(state.tabs.map(item => item.id === id ? { ...item, resumeId: match.id } : item), state.active)
+          return
+        }
+      } catch { /* try again later */ }
+      if (step < delays.length && state.tabs.some(tab => tab.id === id) && !state.tabs.find(tab => tab.id === id)?.resumeId) {
+        const timer = setTimeout(check, delays[step++])
+        sessionWatch.set(id, timer)
+      }
+    }
+    const timer = setTimeout(check, delays[step++])
+    sessionWatch.set(id, timer)
+  }
+  function open({ agent, cwd, resumeId, title, forkSource }, replaceId = null, previousItem = null, restoring = false) {
     if (!cwd || typeof agent !== 'string' || !agent) return
     if (state.agentList.length && !state.agentList.some(item => item.id === agent)) return
     const existing = resumeId && state.tabs.find(t => t.agent === agent && t.resumeId === resumeId)
-    if (existing && !replaceId) { select(existing.id); showConversationView(); return }
+    if (existing && !replaceId) { select(existing.id); showConversationView(); return existing.id }
     const id = crypto.randomUUID()
     const root = title || basename(cwd)
     let label = root
@@ -168,7 +228,7 @@ export function createWorkspace(ctx, options = {}) {
     }
     const profileId = profileAgents.includes(agent) ? state.choices[agent] || '' : ''
     const profile = state.profiles.find(p => p.id === profileId && p.agent === agent)
-    if (profileId && !profile?.available) {
+    if (!restoring && profileId && !profile?.available) {
       patch({ providerDialog: agent })
       if (!state.loadingProfiles) void refreshProfiles()
       return
@@ -193,8 +253,14 @@ export function createWorkspace(ctx, options = {}) {
     const tabs = replaceId ? state.tabs.map(t => t.id === replaceId ? tab : t) : [...state.tabs, tab]
     patch(rememberProject(agent, cwd))
     persist(tabs, id, state.previous.filter(t => t !== previousItem && !(resumeId && t.resumeId === resumeId && t.agent === agent)))
+    if (!resumeId && !tab.desktop) {
+      const baseline = new Set(state.history.filter(item => item.agent === agent).map(item => item.id))
+      watchNewSession(id, agent, cwd, Date.now(), baseline)
+    }
+    return id
   }
   function close(id) {
+    stopWatch(id)
     desktops.get(id)?.dispose()
     desktops.delete(id)
     clearTimeout(noticeTimers.get(id))
@@ -283,6 +349,25 @@ export function createWorkspace(ctx, options = {}) {
     request: api, read, save,
     onChanged: () => { freshUntil = 0; void refresh(true) },
   })
+  function restoreOpenTabs() {
+    if (!savedOpenTabs.tabs.length) return
+    const mapping = new Map()
+    for (const item of savedOpenTabs.tabs) {
+      const id = open({ agent: item.agent, cwd: item.cwd, title: item.title, resumeId: item.resumeId }, null, null, true)
+      if (id && item.id) mapping.set(item.id, id)
+    }
+    if (savedOpenTabs.active === null) {
+      if (state.active) patch({ active: null })
+      saveOpenTabs(state.tabs, null)
+      return
+    }
+    const activeId = mapping.get(savedOpenTabs.active)
+    if (activeId) select(activeId)
+  }
+  restoreTimer = setTimeout(() => {
+    restoreTimer = null
+    try { restoreOpenTabs() } catch { /* keep restored tabs even if one fails */ }
+  }, 0)
   return {
     ctx, apps, refresh, refreshProfiles, project, open, close, select, showDesktop,
     changeSession,
@@ -413,7 +498,7 @@ export function createWorkspace(ctx, options = {}) {
     setDshView(view) { if ((view === 'agent' || view === 'chat') && state.dshView !== view) patch({ dshView: view }) },
     // Clicking the "DSH 对话" tab returns to the native conversation page with no terminal opened.
     openConversationView() {
-      if (state.active) patch({ active: null })
+      if (state.active) { patch({ active: null }); saveOpenTabs(state.tabs, null) }
       showConversationView()
     },
     // Clicking an agent session tab shows its terminal under the native 对话 view.
@@ -456,6 +541,10 @@ export function createWorkspace(ctx, options = {}) {
       patch({ terminalTheme })
     },
     dispose() {
+      disposed = true
+      for (const timer of sessionWatch.values()) clearTimeout(timer)
+      sessionWatch.clear()
+      if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null }
       apps.dispose()
       for (const session of desktops.values()) session.dispose()
       desktops.clear()
