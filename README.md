@@ -7,7 +7,6 @@
   <a href="./docs/DETAIL.md"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square" alt="Windows x64"></a>
   <a href="./package.json"><img src="https://img.shields.io/badge/Node.js-24-397546?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" alt="Node.js 24"></a>
   <a href="./src/client.src.js"><img src="https://img.shields.io/badge/React-19-20232a?style=flat-square&amp;logo=react" alt="React 19"></a>
-  <a href="https://github.com/lllle1yh/dsh-Uat/issues"><img src="https://img.shields.io/badge/GitHub-Issues-24292f?style=flat-square&amp;logo=github" alt="GitHub Issues"></a>
 </div>
 
 ```text
