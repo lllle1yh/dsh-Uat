@@ -1,6 +1,5 @@
-# Dependencies, generated DSH client, local previews and test output
+# Dependencies, local previews and test output
 node_modules/
-/client.js
 output/
 coverage/
 .playwright-cli/

@@ -30,20 +30,34 @@ dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入 D
 
 ## 安装
 
-**环境要求**：Windows 10/11 x64、DeepSeek Harness 桌面端、带 npm 的 Node.js 24。
+**环境要求**：Windows 10/11 x64、DeepSeek Harness 桌面端（Web profile 也可）、带 npm 的 Node.js 24（仅在重新构建时需要）。
 
-1. 先启动一次 DSH 桌面端，让它生成 `desktop` 配置，然后**完全退出 DSH**。
-2. 打开 PowerShell，运行：
+### 在 DSH 中安装
 
-   ```powershell
-   irm https://raw.githubusercontent.com/lllle1yh/dsh-Uat/main/scripts/install.ps1 | iex
-   ```
+打开 DSH 的插件管理页面，选择添加插件，填入本仓库地址 `https://github.com/lllle1yh/dsh-Uat`（或本地仓库路径），启用 **dsh-Uat** 后重启 DSH。桌面端使用的 `desktop` profile 由 DSH 桌面应用独占管理，请通过应用内的插件入口操作。
 
-3. 重新打开 DSH，进入顶部「智能体」标签页或右下角「管理智能体」检测、安装并启动 CLI。
+### 命令行安装
 
-`install.ps1` 会临时下载本仓库源码、构建插件包，再调用 `scripts/install.mjs` 安装到当前用户的 `~/.dsh/profiles/desktop`。安装器会备份原配置、保留已有插件，并支持用同一条命令重复运行升级；如检测到 DSH 正在运行会提示先退出。设置环境变量 `DSH_HOME` 可指定 DSH 数据目录。
+```powershell
+# 从 GitHub 安装（这里以 web profile 为例，换成你的 profile 名）
+dsh plugin --profile web add github:lllle1yh/dsh-Uat
+```
 
-如果拿到的是离线包 `dsh-Uat-Windows.zip`：解压后在目录内打开 PowerShell 运行 `node .\install.mjs` 即可，安装插件本身不需要联网。若检测到开发链接，安装器会停止，避免覆盖源码目录。
+安装完成后重启 DSH。之后可在顶部「智能体」标签页或右下角「管理智能体」检测、安装并启动 CLI。
+
+常用维护命令：
+
+```powershell
+# 更新插件
+dsh plugin --profile web update github:lllle1yh/dsh-Uat
+
+# 卸载插件
+dsh plugin --profile web remove @local/dsh-agent-hangar
+```
+
+### 离线安装包
+
+`npm run verify:package` 会在 `output/packages/` 生成 `dsh-Uat-Windows.zip`。解压后在目录内运行 `node .\install.mjs` 可离线安装到当前用户的 `DSH_HOME`（默认 `~/.dsh`）；安装器会备份原配置并保留已有插件。
 
 ## 管理智能体
 
