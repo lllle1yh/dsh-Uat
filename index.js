@@ -30,7 +30,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { listProfiles, profileOptions } from './src/cc-switch.js'
-import { providers, changeProvider, localOptions } from './src/providers.js'
+import { providers, changeProvider, localOptions, listModels } from './src/providers.js'
 import { createDesktopHost } from './src/desktop-host.js'
 import { createAppLibrary } from './src/app-library.js'
 import { createSoftwareManager, softwareCliDir } from './src/software.js'
@@ -1179,6 +1179,8 @@ async function dispatch(state, ctx, body, res) {
       return state.software.cancel()
     case 'providers':
       return providers()
+    case 'providerModels':
+      return listModels(args)
     case 'desktopSync':
       return state.desktop.sync(args)
     case 'desktopClose':

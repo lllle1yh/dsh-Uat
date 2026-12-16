@@ -297,6 +297,7 @@ export function createWorkspace(ctx, options = {}) {
       patch({ providerDialog: agent })
       if (agent && !state.providerReady && !state.loadingProfiles) void refreshProfiles()
     },
+    providerModels(args) { return api('providerModels', args) },
     async updateProvider(args, remove = false) {
       if (!state.canSave) throw new Error('本地配置暂不可用，请刷新后再试')
       const item = await api(remove ? 'deleteProvider' : 'saveProvider', args)

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import { join } from 'node:path'
-import { changeProvider, localOptions } from '../src/providers.js'
+import { changeProvider, localOptions, listModels } from '../src/providers.js'
 import { listProfiles, launchOptions } from '../src/cc-switch.js'
 
 async function isolated(t) {
@@ -75,4 +75,26 @@ test('CC Switch templates expose only whitelisted fields and omit private URL pa
     const args = launchOptions({ app_type: 'codex', settings_config: JSON.stringify(codex) })
     assert.ok(args.args.includes("model_reasoning_effort='high'"))
   } finally { db.close() }
+})
+
+
+test('provider model list API accepts OpenAI and Anthropic responses with URL fallback', async () => {
+  const seen = []
+  const openai = await listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: 'sample-key' }, async (url, init) => {
+    seen.push(url)
+    assert.equal(init.headers.Authorization, 'Bearer sample-key')
+    if (url.endsWith('/v1/models')) return { status: 404, ok: false }
+    return { status: 200, ok: true, text: async () => JSON.stringify({ data: [{ id: 'model-b' }, { id: 'model-a' }] }) }
+  })
+  assert.deepEqual(openai.models, ['model-a', 'model-b'])
+  assert.deepEqual(seen, ['https://example.invalid/v1/models', 'https://example.invalid/models'])
+  const anthropic = await listModels({ agent: 'claude', endpoint: 'https://api.anthropic.com', auth: 'api-key', apiKey: 'sample-key' }, async (url, init) => {
+    assert.equal(url, 'https://api.anthropic.com/v1/models')
+    assert.equal(init.headers['x-api-key'], 'sample-key')
+    assert.equal(init.headers['anthropic-version'], '2023-06-01')
+    return { status: 200, ok: true, text: async () => JSON.stringify({ data: [{ id: 'claude-model' }] }) }
+  })
+  assert.deepEqual(anthropic.models, ['claude-model'])
+  await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: '' }, async () => ({})), /API Key/)
+  await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: 'sample-key' }, async () => ({ status: 401, ok: false })), /鉴权失败/)
 })

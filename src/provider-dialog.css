@@ -52,3 +52,9 @@
   .ah-manager .ah-provider-choose em { overflow:hidden; max-width:44px }
   .ah-manager .ah-provider-toolbar { gap:5px }
 }
+
+.ah-manager .ah-provider-model-field { display:flex; align-items:center; gap:6px; min-width:0 }
+.ah-manager .ah-provider-model-field input { flex:1 1 auto; width:auto }
+.ah-manager .ah-provider-fetch { flex:none; border:1px solid var(--line) !important; padding:8px 9px; white-space:nowrap; }
+.ah-manager .ah-provider-fetch-note { margin:4px 2px 0; font-size:12px; color:var(--muted) }
+.ah-manager .ah-provider-fetch-note[role=alert] { color:var(--red) }

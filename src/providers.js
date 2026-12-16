@@ -158,3 +158,81 @@ export async function localOptions(agent, id) {
   if (!options) throw new Error('本地服务商配置不完整，请重新编辑')
   return options
 }
+
+const maxModelBody = 4_000_000
+
+function modelUrls(agent, endpoint) {
+  const base = endpoint.replace(/\/+$/, '')
+  const urls = []
+  if (/\/v1$/i.test(base)) urls.push(base + '/models')
+  else {
+    urls.push(base + '/v1/models')
+    urls.push(base + '/models')
+  }
+  return [...new Set(urls)]
+}
+
+function modelIds(payload) {
+  const rows = Array.isArray(payload) ? payload
+    : Array.isArray(payload?.data) ? payload.data
+    : Array.isArray(payload?.models) ? payload.models : []
+  const ids = new Set()
+  for (const row of rows) {
+    const id = typeof row === 'string' ? row
+      : row && typeof row === 'object' ? (row.id ?? row.name ?? row.model) : ''
+    if (typeof id === 'string' && /^[a-zA-Z0-9._:\/-]{1,160}$/.test(id)) ids.add(id)
+  }
+  return [...ids].sort((a, b) => a.localeCompare(b))
+}
+
+function modelHttpError(status) {
+  if (status === 401) return '鉴权失败（401）：请检查 API Key 或鉴权方式'
+  if (status === 403) return '没有权限读取模型列表（403）：请检查密钥权限'
+  if (status === 404) return '接口地址不正确或该服务不支持模型列表（404）'
+  if (status === 429) return '请求过于频繁（429），请稍后重试'
+  return '服务商返回错误（HTTP ' + status + '）'
+}
+
+export async function listModels(args = {}, request = fetch) {
+  const agent = String(args?.agent || '')
+  if (!supported(agent)) throw new Error('仅支持 Claude Code 和 Codex 服务商')
+  const endpoint = typeof args.endpoint === 'string' ? args.endpoint.trim() : ''
+  if (!validEndpoint(endpoint)) throw new Error('请先填写有效的接口地址')
+  let key = typeof args.apiKey === 'string' ? args.apiKey.trim() : ''
+  if (!key && typeof args.id === 'string' && args.id) {
+    const row = (await localRows()).find(item => item.agent === agent && item.id === args.id)
+    if (row && row.endpoint === endpoint) key = await protect(row.encrypted, true)
+  }
+  if (!key) throw new Error('请先填写 API Key，再获取模型列表')
+  if (key.length > 8192 || /\s/.test(key)) throw new Error('请填写不含空格的密钥')
+  const auth = agent === 'claude' && args.auth === 'api-key' ? 'api-key' : 'bearer'
+  const headers = { Accept: 'application/json' }
+  if (agent === 'claude') {
+    headers['anthropic-version'] = '2023-06-01'
+    if (auth === 'api-key') headers['x-api-key'] = key
+    else headers['Authorization'] = 'Bearer ' + key
+  } else headers['Authorization'] = 'Bearer ' + key
+  let lastError
+  for (const url of modelUrls(agent, endpoint)) {
+    let response
+    try {
+      response = await request(url, { method: 'GET', headers, redirect: 'follow', signal: AbortSignal.timeout(12000) })
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error('连接超时，请检查接口地址或网络')
+      const code = error?.cause?.code || error?.code
+      throw new Error('无法连接接口地址' + (code ? '（' + code + '）' : '') + '，请检查地址或网络')
+    }
+    if (response.status === 404 || response.status === 405) { lastError = new Error(modelHttpError(response.status)); continue }
+    if (!response.ok) throw new Error(modelHttpError(response.status))
+    const declared = Number(response.headers?.get?.('content-length') || 0)
+    if (declared > maxModelBody) throw new Error('模型列表响应过大')
+    const text = await response.text()
+    if (text.length > maxModelBody) throw new Error('模型列表响应过大')
+    let payload
+    try { payload = JSON.parse(text) } catch { throw new Error('接口返回的不是 JSON，请检查接口地址') }
+    const models = modelIds(payload)
+    if (!models.length) throw new Error('接口未返回模型列表，请手动填写模型 ID')
+    return { models }
+  }
+  throw lastError || new Error('无法获取模型列表')
+}

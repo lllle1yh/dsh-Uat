@@ -6,6 +6,20 @@ const preset = {
   codex: { name: 'OpenAI', endpoint: 'https://api.openai.com/v1' },
   claude: { name: 'Anthropic', endpoint: 'https://api.anthropic.com', auth: 'api-key' },
 }
+const presetOptions = {
+  claude: [
+    { id: 'custom', name: '自定义' },
+    { id: 'official', name: 'Anthropic', endpoint: 'https://api.anthropic.com', auth: 'api-key' },
+    { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/anthropic', auth: 'bearer' },
+    { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080', auth: 'bearer' },
+  ],
+  codex: [
+    { id: 'custom', name: '自定义' },
+    { id: 'official', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', auth: 'bearer' },
+    { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', auth: 'bearer' },
+    { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080/v1', auth: 'bearer' },
+  ],
+}
 const modelPattern = '[a-zA-Z0-9._:\\/\\-]{1,160}'
 const starsKey = 'dsh-agent-hangar:provider-stars-v1'
 
@@ -27,22 +41,57 @@ export function ProviderDialog({ workspace }) {
   return agent ? <Manager key={agent} agent={agent} workspace={workspace}/> : null
 }
 
-function Editor({ agent, draft, pending, onSave, onCancel }) {
+function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
   const claude = agent === 'claude'
   const [shown, setShown] = useState(false)
   const [values, setValues] = useState(draft)
   const [template, setTemplate] = useState('')
+  const [models, setModels] = useState([])
+  const [fetching, setFetching] = useState(false)
+  const [fetchNote, setFetchNote] = useState(null)
+  const keyRef = useRef(null)
+  const listId = 'ah-provider-models-' + agent
   const needsKey = !draft.id || draft.endpoint !== values.endpoint?.trim()
   function field(name) {
     return { name, value: values[name] || '', onChange: e => setValues({ ...values, [name]: e.target.value }) }
   }
   function applyTemplate(id) {
     setTemplate(id)
-    const defaults = id === 'official' ? preset[agent] : id === 'local'
-      ? { name: '本地网关', endpoint: claude ? 'http://127.0.0.1:8080' : 'http://127.0.0.1:8080/v1' }
-      : { name: '', endpoint: '' }
-    setValues({ ...values, ...defaults, auth: defaults.auth || 'bearer' })
     setShown(false)
+    setModels([])
+    setFetchNote(null)
+    const item = presetOptions[agent].find(entry => entry.id === id)
+    if (!item) return
+    if (id === 'custom') {
+      setValues({ ...values, name: '', endpoint: '', model: '', auth: values.auth || 'bearer' })
+      return
+    }
+    setValues({ ...values, name: item.name, endpoint: item.endpoint, model: '', auth: item.auth || 'bearer' })
+  }
+  function updateEndpoint(endpoint) {
+    setValues({ ...values, endpoint })
+    setModels([])
+    setFetchNote(null)
+  }
+  async function fetchModels() {
+    if (fetching) return
+    setFetching(true)
+    setFetchNote(null)
+    try {
+      const result = await workspace.providerModels({
+        agent, id: draft.id, endpoint: values.endpoint?.trim(), auth: values.auth || 'bearer',
+        apiKey: keyRef.current?.value || '',
+      })
+      const list = Array.isArray(result?.models) ? result.models : []
+      setModels(list)
+      if (!values.model && list[0]) setValues(current => ({ ...current, model: list[0] }))
+      const missing = values.model && list.length && !list.includes(values.model)
+      setFetchNote({ text: '连接成功，获取到 ' + list.length + ' 个模型' + (missing ? '（当前填写的模型不在列表中）' : '') })
+    } catch (error) {
+      setFetchNote({ text: /unknown method/i.test(error?.message || '') ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(error?.message || error), error: true })
+    } finally {
+      setFetching(false)
+    }
   }
   function submit(event) {
     event.preventDefault()
@@ -52,16 +101,25 @@ function Editor({ agent, draft, pending, onSave, onCancel }) {
   return <form onSubmit={submit} autoComplete="off">
     {!draft.id && <div className="ah-provider-preset" role="group" aria-label="配置模板">
       <span className="ah-provider-caption">模板</span>
-      {[['custom', '自定义'], ['official', preset[agent].name], ['local', '本地网关']].map(([id, title]) =>
-        <button type="button" key={id} aria-pressed={template === id} disabled={pending}
-          onClick={() => applyTemplate(id)}>{title}</button>)}
+      {presetOptions[agent].map(item =>
+        <button type="button" key={item.id} aria-pressed={template === item.id} disabled={pending}
+          onClick={() => applyTemplate(item.id)}>{item.name}</button>)}
     </div>}
     {draft.copy && <p>已复制非敏感配置，请填写新密钥。</p>}
     <label>名称<input autoFocus required maxLength={64} {...field('name')} placeholder="例如：工作账号"/></label>
-    <label>接口地址<input type="url" required maxLength={500} {...field('endpoint')} placeholder={preset[agent].endpoint}/></label>
+    <label>接口地址<input type="url" required maxLength={500} value={values.endpoint || ''} onChange={e => updateEndpoint(e.target.value)} placeholder={preset[agent].endpoint}/></label>
     <p>{claude ? 'Anthropic Messages 根地址，不含 /v1/messages。' : 'OpenAI Responses 根地址，通常以 /v1 结尾，不含 /responses。'}</p>
     <div className="ah-provider-pair">
-      <label>模型 ID<input required pattern={modelPattern} {...field('model')} placeholder="填写服务商提供的模型 ID"/></label>
+      <label>模型 ID
+        <span className="ah-provider-model-field">
+          <input required pattern={modelPattern} list={listId} {...field('model')} placeholder="填写或获取模型 ID"/>
+          <button type="button" className={'ah-provider-fetch' + (fetching ? ' ah-refreshing' : '')}
+            disabled={fetching || pending || !values.endpoint?.trim()} onClick={fetchModels}
+            title="使用当前接口地址和密钥获取模型列表">
+            <RefreshCw size={13}/>{fetching ? '获取中…' : '获取模型'}
+          </button>
+        </span>
+      </label>
       {claude ? <label>鉴权方式<select name="auth" value={values.auth || 'bearer'} onChange={e => setValues({ ...values, auth: e.target.value })}>
         <option value="bearer">Bearer Token</option><option value="api-key">Anthropic API Key</option>
       </select></label> : <label>推理强度<select {...field('effort')}>
@@ -69,17 +127,19 @@ function Editor({ agent, draft, pending, onSave, onCancel }) {
         {['minimal', 'low', 'medium', 'high', 'xhigh'].map(level => <option key={level}>{level}</option>)}
       </select></label>}
     </div>
+    <datalist id={listId}>{models.map(id => <option key={id} value={id}/>)}</datalist>
+    {fetchNote && <p className="ah-provider-fetch-note" role={fetchNote.error ? 'alert' : 'status'}>{fetchNote.text}</p>}
     <div className="ah-provider-key">
       <label style={{ flex: 1, minWidth: 0 }}>API Key
-        <input key={template} type={shown ? 'text' : 'password'} autoComplete="new-password" name="apiKey" required={needsKey}
-          maxLength={8192} spellCheck={false} placeholder={needsKey ? '填写密钥，不含 Bearer 前缀' : '留空保留原密钥'}/>
+        <input ref={keyRef} key={template} type={shown ? 'text' : 'password'} autoComplete="new-password" name="apiKey" required={needsKey}
+          maxLength={8192} spellCheck={false} placeholder={needsKey ? '填写密钥，不含 Bearer 前缀' : '留空保留原密钥，或填写新密钥获取模型'}/>
       </label>
       <IconButton label={shown ? '隐藏输入' : '显示输入'} icon={shown ? EyeOff : Eye} onClick={() => setShown(!shown)}/>
     </div>
     {claude && <details open={!!(draft.haiku || draft.sonnet || draft.opus) || undefined}>
       <summary>Claude 模型映射（可选）</summary>
       {['Sonnet', 'Opus', 'Haiku'].map(alias => <label key={alias}>{alias}
-        <input {...field(alias.toLowerCase())} pattern={modelPattern} placeholder="留空沿用原有映射"/>
+        <input {...field(alias.toLowerCase())} list={listId} pattern={modelPattern} placeholder="留空沿用原有映射"/>
       </label>)}
     </details>}
     <p>{draft.id && needsKey ? '接口地址已更改，需重新填写密钥。' : '密钥由当前 Windows 用户加密保存。'}</p>
@@ -163,7 +223,7 @@ function Manager({ workspace, agent }) {
     <header className="ah-provider-heading"><Brand agent={agent} size={25}/><strong id="ah-provider-title">{labels[agent]} · {heading}</strong>
       <IconButton label="关闭服务商管理" disabled={pending} onClick={close} icon={X}/>
     </header>
-    {edit ? <Editor agent={agent} draft={edit} pending={pending} onCancel={reset}
+    {edit ? <Editor workspace={workspace} agent={agent} draft={edit} pending={pending} onCancel={reset}
       onSave={values => perform(async () => { await workspace.updateProvider(values); close() })}/>
     : remove ? <>
       <p>从本机删除「{remove.name}」？{selected === remove.id ? '将改用原有登录。' : ''}已启动的终端会继续运行。</p>
