@@ -41,8 +41,6 @@ function SoftwareRow({ item, workspace, busy, expanded, toggle, customActions })
       <div className="ah-app-actions">
         {installed && cli && (id === 'claude' || id === 'codex') && <button type="button" title={'管理 ' + name + ' 服务商'} aria-label={'管理 ' + name + ' 服务商'}
           onClick={() => { apps.hide(); workspace.manageProviders(id) }}><Settings2 size={15}/></button>}
-        {installed && !cli && <button type="button" disabled={busy} title={'在 DSH 中嵌入 ' + name}
-          onClick={() => { apps.hide(); workspace.showDesktop(id) }}><PanelsTopLeft size={14}/>嵌入</button>}
         {customActions}
         {installed && cli && <button type="button" disabled={busy} onClick={() => {
           apps.hide()

@@ -50,7 +50,14 @@ test('native auth, alias models, and reasoning survive encrypted local round tri
   const launch = await localOptions('codex', codex.id)
   assert.ok(launch.args.includes("model_reasoning_effort='high'"))
   assert.doesNotMatch(launch.args.join(' '), /sample-codex/)
-  assert.doesNotMatch(await readFile(join(dir, '.dsh', 'agent-hangar', 'providers-v1.json'), 'utf8'), /sample-claude|sample-codex/)
+  const opencode = await changeProvider({ ...base, agent: 'opencode', apiKey: 'sample-opencode' })
+  const ocLaunch = await localOptions('opencode', opencode.id)
+  assert.deepEqual(ocLaunch.args, ['-m', 'hangar/example-model'])
+  const ocConfig = JSON.parse(ocLaunch.env.OPENCODE_CONFIG_CONTENT)
+  assert.equal(ocConfig.provider.hangar.options.baseURL, base.endpoint)
+  assert.equal(ocConfig.provider.hangar.options.apiKey, 'sample-opencode')
+  assert.ok(ocConfig.provider.hangar.models['example-model'])
+  assert.doesNotMatch(await readFile(join(dir, '.dsh', 'agent-hangar', 'providers-v1.json'), 'utf8'), /sample-claude|sample-codex|sample-opencode/)
 })
 
 test('CC Switch templates expose only whitelisted fields and omit private URL paths', async t => {

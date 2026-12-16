@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { ExternalLink, Minus, PanelLeft, Plus, RotateCcw, Settings2, SquareTerminal, X } from 'lucide-react'
+import { Minus, PanelLeft, Plus, RotateCcw, Settings2, SquareTerminal, X } from 'lucide-react'
 import xtermCss from '@xterm/xterm/css/xterm.css'
 import styles from './panel.css'
 import { Brand, DshLogo, labels } from './brand.jsx'
@@ -12,8 +12,6 @@ import { ProviderDialog } from './provider-dialog.jsx'
 import providerStyles from './provider-dialog.css'
 import { AppCenter } from './app-center.jsx'
 import appStyles from './app-center.css'
-import { DesktopMark, DesktopPanel } from './desktop-panel.jsx'
-import desktopStyles from './desktop-panel.css'
 import sessionStyles from './session-menu.css'
 import { sessionTrigger } from './session-menu.jsx'
 import { TerminalThemePicker } from './terminal-theme-picker.jsx'
@@ -165,7 +163,7 @@ function CloseConfirm({ closing, onClose, onConfirm }) {
 }
 
 // Unified main tab strip: the DSH conversation is the first tab, followed by
-// the CLI/desktop tabs owned by dsh-Uat.
+// the CLI tabs owned by dsh-Uat.
 function UnifiedTabs({ workspace }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
   const [closing, setClosing] = useState(null)
@@ -176,7 +174,6 @@ function UnifiedTabs({ workspace }) {
   const dshActive = inChat && !active
   function requestClose(tab, event) {
     event.stopPropagation()
-    if (tab.desktop) return workspace.desktop(tab.id)?.closeWindow()
     if (tab.status === 'exited' || tab.status === 'error') workspace.close(tab.id)
     else setClosing(tab)
   }
@@ -190,26 +187,23 @@ function UnifiedTabs({ workspace }) {
         const selected = terminalActive && tab === active
         return <div className="ah-utab-wrap" key={tab.id} data-active={selected || undefined}>
           <button type="button" role="tab" className="ah-utab" aria-selected={selected} data-active={selected || undefined}
-            {...(!tab.desktop ? sessionTrigger(workspace, tab, true) : {})}
-            aria-label={(tab.desktop ? tab.title : labels[tab.agent] + ' · ' + tab.title) + ' · ' + statuses[tab.status]}
-            title={tab.desktop ? tab.title : labels[tab.agent] + ' · ' + tab.title + '\n' + tab.cwd}
+            {...sessionTrigger(workspace, tab, true)}
+            aria-label={labels[tab.agent] + ' · ' + tab.title + ' · ' + statuses[tab.status]}
+            title={labels[tab.agent] + ' · ' + tab.title + '\n' + tab.cwd}
             onClick={() => workspace.openAgentView(tab.id)}>
-            {tab.desktop ? <DesktopMark id={tab.desktop}/> : <Brand agent={tab.agent} size={18}/>}
+            <Brand agent={tab.agent} size={18}/>
             <span className="ah-cut">{tab.title}</span>
             <i className="ah-ustate" data-state={tab.status} title={statuses[tab.status]}/>
           </button>
           <button type="button" className="ah-utab-close" disabled={tab.status === 'closing'}
-            aria-label={tab.desktop ? '关闭 ' + tab.title : '关闭 ' + labels[tab.agent] + ' · ' + tab.title}
-            title={tab.desktop ? '关闭 ' + tab.title : '关闭 ' + labels[tab.agent] + ' · ' + tab.title}
+            aria-label={'关闭 ' + labels[tab.agent] + ' · ' + tab.title}
+            title={'关闭 ' + labels[tab.agent] + ' · ' + tab.title}
             onClick={event => requestClose(tab, event)}><X size={12}/></button>
         </div>
       })}
       <button type="button" className="ah-utab-add" title="新建会话" aria-label="新建会话" onClick={() => workspace.showLauncher()}><Plus size={15}/></button>
     </div>
     <div className="ah-unified-actions">
-      {active?.desktop && active.status === 'attached' && active.message && <span className="ah-cut ah-unified-msg" role="status">{active.message}</span>}
-      {active?.desktop && <button type="button" className="ah-unified-action" disabled={active.status === 'closing'} onClick={() => workspace.close(active.id)}>
-        <ExternalLink size={13}/>独立使用</button>}
       <button type="button" className="ah-unified-action" title="管理智能体" onClick={() => workspace.apps.agents()}>
         <Settings2 size={14}/>管理智能体
       </button>
@@ -301,7 +295,6 @@ function Console({ workspace, tab, drawer = false, onToggleDrawer }) {
 
 function Panel({ workspace, manager = false }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
-  const appsVisible = useSyncExternalStore(workspace.apps.subscribe, () => workspace.apps.snapshot().visible)
   const active = manager ? null : state.tabs.find(tab => tab.id === state.active)
   const rootRef = useRef(null)
   const [drawer, setDrawer] = useState(false)
@@ -323,21 +316,13 @@ function Panel({ workspace, manager = false }) {
   useEffect(() => { setDrawer(false) }, [state.active])
   useEffect(() => { if (!active || drawer) workspace.refresh() }, [workspace, active, drawer])
   useLayoutEffect(() => {
-    if (active && !active.desktop && !drawer) workspace.terminal(state.active)?.focus()
+    if (active && !drawer) workspace.terminal(state.active)?.focus()
   }, [state.active, drawer, workspace])
   const open = (...args) => { setDrawer(false); workspace.open(...args) }
   const listVisible = !active || drawer
   return <div ref={rootRef} className="ah-root" data-agent-hangar-view="">
     <div className="ah-body">
-      {active?.desktop ? <>
-        <div className="ah-desktop-toolbar">
-          {active.status === 'attached' && active.message && <span className="ah-cut" role="status">{active.message}</span>}
-          <button className="ah-command" disabled={active.status === 'closing'} onClick={() => workspace.close(active.id)}>
-            <ExternalLink size={14}/>独立使用</button>
-        </div>
-        <DesktopPanel key={active.id} workspace={workspace} tab={active}
-          obscured={!!(state.providerDialog || state.sessionMenu || appsVisible)}/>
-      </> : active ? <Console workspace={workspace} tab={active} drawer={drawer} onToggleDrawer={() => setDrawer(!drawer)}/> : null}
+      {active ? <Console workspace={workspace} tab={active} drawer={drawer} onToggleDrawer={() => setDrawer(!drawer)}/> : null}
       {active && drawer && <button className="ah-veil" aria-label="收起导航" onClick={() => setDrawer(false)}/>}
       {listVisible && <div className={active ? 'ah-aside' : 'ah-home'}>
         <Launcher workspace={workspace} state={state} open={open} drawer={Boolean(active)}/>
@@ -377,7 +362,7 @@ export default {
         if (ctx.layout?.panelInfo?.getSnapshot?.().activePanelId === PANEL_ID) selectConversation(null)
       } catch { /* layout service unavailable */ }
       const style = document.createElement('style')
-      style.textContent = '@scope (.ah-host) {\n' + xtermCss + '\n}\n' + [styles, providerStyles, appStyles, desktopStyles, sessionStyles].join('\n')
+      style.textContent = '@scope (.ah-host) {\n' + xtermCss + '\n}\n' + [styles, providerStyles, appStyles, sessionStyles].join('\n')
       document.head.appendChild(style)
       const entries = [
         [{ name: 'shell.overlay', id: 'agent-hangar.sessions' }, () => <>

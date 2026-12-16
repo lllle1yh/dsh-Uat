@@ -8,7 +8,7 @@ import { claudeModels, efforts, launchOptions, listProfiles, profileOptions, val
 const windows = process.platform === 'win32'
 const storage = () => join(homedir(), '.dsh', 'agent-hangar')
 const filename = 'providers-v1.json'
-const supported = agent => agent === 'claude' || agent === 'codex'
+const supported = agent => agent === 'claude' || agent === 'codex' || agent === 'opencode'
 
 function powershell(script, input = '') {
   const command = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -159,6 +159,18 @@ export async function localOptions(agent, id) {
     env[row.auth === 'api-key' ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_AUTH_TOKEN'] = key
     for (const [alias, variable] of Object.entries(claudeModels)) if (row[alias]) env[variable] = row[alias]
     settings = { env }
+  } else if (agent === 'opencode') {
+    const content = {
+      provider: {
+        hangar: {
+          npm: '@ai-sdk/openai-compatible',
+          name: 'Hangar',
+          options: { baseURL: row.endpoint, apiKey: key },
+          models: { [row.model]: { name: row.model } },
+        },
+      },
+    }
+    return { env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(content) }, args: ['-m', 'hangar/' + row.model] }
   } else {
     const config = ['model_provider="local"', 'model="' + row.model + '"']
     if (row.effort) config.push('model_reasoning_effort="' + row.effort + '"')

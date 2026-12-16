@@ -59,7 +59,7 @@ try {
     assert.equal(homedir(),process.cwd())
     const req=createRequire(join(process.cwd(),'probe.cjs'))
     const root=dirname(req.resolve('@local/dsh-agent-hangar'))
-    for(const file of ['client.js','src/DesktopDock.cs','icon.svg','cordis.patch.yml','locale/zh.json'])
+    for(const file of ['client.js','icon.svg','cordis.patch.yml','locale/zh.json'])
       assert.ok(existsSync(join(root,file)),file)
     const {apply}=await import(pathToFileURL(join(root,'index.js')))
     const cleanup=[]

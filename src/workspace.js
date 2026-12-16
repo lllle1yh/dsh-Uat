@@ -2,12 +2,11 @@ import { api } from './connection.js'
 import { createTerminal } from './terminal.js'
 import { readProjects, moveProject } from './projects.js'
 import { createAppCenter } from './app-center.js'
-import { createDesktopSession, desktopApps } from './desktop-panel.jsx'
 import { projectHistory, readFlags, sessionIdentity, updateFlags } from './session-state.js'
 import { labels, updateLabels } from './agent-labels.js'
 import { normalizeTheme } from './terminal-theme.js'
 
-const profileAgents = ['claude', 'codex']
+const profileAgents = ['claude', 'codex', 'opencode']
 const historyTtl = 15_000
 const initialFilters = { query: '', provider: '', local: false, named: false }
 export const basename = path => path?.split(/[\\/]/).filter(Boolean).pop() || path || ''
@@ -54,7 +53,6 @@ export function createWorkspace(ctx, options = {}) {
   const storedFont = Number(read('font'))
   const listeners = new Set()
   const terminals = new Map()
-  const desktops = new Map()
   const views = new Map()
   const noticeTimers = new Map()
   const sessionWatch = new Map()
@@ -116,13 +114,13 @@ export function createWorkspace(ctx, options = {}) {
     }
   }
   function saveOpenTabs(tabs, active) {
-    const rows = tabs.filter(tab => !tab.desktop && typeof tab.agent === 'string' && tab.cwd && typeof tab.title === 'string')
+    const rows = tabs.filter(tab => typeof tab.agent === 'string' && tab.cwd && typeof tab.title === 'string')
       .slice(0, 20)
       .map(({ id, agent, cwd, title, resumeId }) => ({ id, agent, cwd, title, resumeId: typeof resumeId === 'string' ? resumeId : undefined }))
     save('open-tabs-v1', JSON.stringify({ active: typeof active === 'string' ? active : null, tabs: rows }))
   }
   function persist(tabs, active, previous = state.previous) {
-    const saved = [...tabs.filter(tab => !tab.desktop), ...previous].map(({ agent, cwd, title, resumeId }) => ({ agent, cwd, title, resumeId }))
+    const saved = [...tabs, ...previous].map(({ agent, cwd, title, resumeId }) => ({ agent, cwd, title, resumeId }))
     save('tabs', JSON.stringify(saved))
     saveOpenTabs(tabs, active)
     patch({ tabs, active, previous })
@@ -152,7 +150,7 @@ export function createWorkspace(ctx, options = {}) {
     }
     patch({ sessionFlags, ...projectHistory(originals, sessionFlags) })
     if (changes.title) {
-      const renamed = tab => !tab.desktop && sessionIdentity(tab, true).key === key ? { ...tab, title: sessionFlags[key].title } : tab
+      const renamed = tab => sessionIdentity(tab, true).key === key ? { ...tab, title: sessionFlags[key].title } : tab
       persist(state.tabs.map(renamed), state.active, state.previous.map(renamed))
     }
   }
@@ -176,25 +174,10 @@ export function createWorkspace(ctx, options = {}) {
   }
   function select(id) {
     const tab = state.tabs.find(t => t.id === id)
-    if (tab && !tab.desktop) markRead(tab, true)
-    patch({ active: id, ...(tab && !tab.desktop && rememberProject(tab.agent, tab.cwd)) })
+    if (tab) markRead(tab, true)
+    patch({ active: id, ...(tab && rememberProject(tab.agent, tab.cwd)) })
     saveOpenTabs(state.tabs, id)
     if (id) terminals.get(id)?.focus()
-  }
-  function showDesktop(app, name) {
-    if (!Object.hasOwn(desktopApps, app) && !(typeof app === 'string' && /^app:[0-9a-f]{64}$/.test(app) && typeof name === 'string' && name.trim())) return
-    showConversationView()
-    const existing = state.tabs.find(tab => tab.desktop === app)
-    if (existing) return select(existing.id)
-    const id = crypto.randomUUID()
-    const tab = { id, desktop: app, title: desktopApps[app] || name.trim(), status: 'starting' }
-    const session = createDesktopSession(app, id, (status, message, choices) => {
-      if (!desktops.has(id)) return
-      if (status === 'closed') return close(id)
-      patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message, choices } : t) })
-    })
-    desktops.set(id, session)
-    patch({ tabs: [...state.tabs, tab], active: id })
   }
   function project(cwd, provider = state.filters.provider) {
     if (cwd?.trim()) {
@@ -287,7 +270,7 @@ export function createWorkspace(ctx, options = {}) {
     const tabs = replaceId ? state.tabs.map(t => t.id === replaceId ? tab : t) : [...state.tabs, tab]
     patch(rememberProject(agent, cwd))
     persist(tabs, id, state.previous.filter(t => t !== previousItem && !(resumeId && t.resumeId === resumeId && t.agent === agent)))
-    if (!resumeId && !tab.desktop) {
+    if (!resumeId) {
       const baseline = new Set(state.history.filter(item => item.agent === agent).map(item => item.id))
       watchNewSession(id, agent, cwd, Date.now(), baseline)
     }
@@ -295,8 +278,6 @@ export function createWorkspace(ctx, options = {}) {
   }
   function close(id) {
     stopWatch(id)
-    desktops.get(id)?.dispose()
-    desktops.delete(id)
     clearTimeout(noticeTimers.get(id))
     noticeTimers.delete(id)
     terminals.get(id)?.dispose()
@@ -309,7 +290,7 @@ export function createWorkspace(ctx, options = {}) {
     }
     const tabs = state.tabs.filter(t => t.id !== id)
     const next = tabs[index] || tabs.at(-1)
-    if (state.active === id && next && !next.desktop) patch(rememberProject(next.agent, next.cwd))
+    if (state.active === id && next) patch(rememberProject(next.agent, next.cwd))
     persist(tabs, state.active === id ? next?.id || null : state.active)
   }
   let providerRequest = 0
@@ -378,7 +359,7 @@ export function createWorkspace(ctx, options = {}) {
     originals = history
     const captured = new Map()
     for (const tab of state.tabs) {
-      if (tab.desktop || tab.resumeId || typeof tab.startedAt !== 'number') continue
+      if (tab.resumeId || typeof tab.startedAt !== 'number') continue
       const target = dirKeyOf(tab.cwd)
       const match = history.find(item => item.agent === tab.agent && dirKeyOf(item.cwd) === target &&
         typeof item.updatedAt === 'number' && item.updatedAt >= tab.startedAt - 2000)
@@ -433,7 +414,10 @@ export function createWorkspace(ctx, options = {}) {
     if (saved.active === null) {
       if (state.active !== null) patch({ active: null })
       saveOpenTabs(state.tabs, null)
-    } else if (active) select(active)
+    } else if (active) {
+      select(active)
+      tabNotice(active, '已恢复上次会话（DSH 重启前的进程已停止）')
+    }
     save('open-tabs-restore-v1', JSON.stringify({
       at: Date.now(), saved: saved.tabs.length, restored: active ? 1 : 0,
       suspended: ordered.filter(tab => tab.status === 'suspended').length, errors,
@@ -442,7 +426,7 @@ export function createWorkspace(ctx, options = {}) {
   function activateTab(id) {
     const tab = state.tabs.find(item => item.id === id)
     if (!tab) return undefined
-    if (tab.desktop || terminals.has(id)) {
+    if (terminals.has(id)) {
       select(id)
       showConversationView()
       return id
@@ -454,14 +438,13 @@ export function createWorkspace(ctx, options = {}) {
     try { restoreOpenTabs() } catch { /* keep restored tabs even if one fails */ }
   }, 0)
   return {
-    ctx, apps, refresh, refreshProfiles, project, open, close, select, showDesktop,
+    ctx, apps, refresh, refreshProfiles, project, open, close, select,
     changeSession,
     setSessionMenu(sessionMenu) { patch({ sessionMenu }) },
     forkSession(item, id) {
       if (!id || !(state.sessionFork === true || state.sessionFork[item.agent]) || state.agents[item.agent] !== true) return
       open({ agent: item.agent, cwd: item.cwd, title: item.title + ' · 分叉', forkSource: id })
     },
-    desktop: id => desktops.get(id),
     manageProviders(agent) {
       patch({ providerDialog: agent })
       if (agent && !state.providerReady && !state.loadingProfiles) void refreshProfiles()
@@ -630,8 +613,6 @@ export function createWorkspace(ctx, options = {}) {
       if (conversationSyncTimer) { clearTimeout(conversationSyncTimer); conversationSyncTimer = null }
       if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null }
       apps.dispose()
-      for (const session of desktops.values()) session.dispose()
-      desktops.clear()
       for (const timer of noticeTimers.values()) clearTimeout(timer)
       noticeTimers.clear()
       load++

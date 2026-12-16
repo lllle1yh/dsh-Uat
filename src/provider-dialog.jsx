@@ -5,6 +5,7 @@ import { Brand, labels } from './brand.jsx'
 const preset = {
   codex: { name: 'OpenAI', endpoint: 'https://api.openai.com/v1' },
   claude: { name: 'Anthropic', endpoint: 'https://api.anthropic.com', auth: 'api-key' },
+  opencode: { name: 'OpenAI 兼容', endpoint: 'https://api.openai.com/v1' },
 }
 const presetOptions = {
   claude: [
@@ -16,6 +17,15 @@ const presetOptions = {
     { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080', auth: 'bearer' },
   ],
   codex: [
+    { id: 'custom', name: '自定义' },
+    { id: 'official', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', auth: 'bearer' },
+    { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', auth: 'bearer' },
+    { id: 'kimi', name: 'Kimi Code', endpoint: 'https://api.moonshot.cn/v1', auth: 'bearer' },
+    { id: 'zhipu', name: '智谱 GLM', endpoint: 'https://open.bigmodel.cn/api/paas/v4', auth: 'bearer' },
+    { id: 'qwen', name: 'Qwen Code', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', auth: 'bearer' },
+    { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080/v1', auth: 'bearer' },
+  ],
+  opencode: [
     { id: 'custom', name: '自定义' },
     { id: 'official', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', auth: 'bearer' },
     { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', auth: 'bearer' },
@@ -48,6 +58,7 @@ export function ProviderDialog({ workspace }) {
 
 function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
   const claude = agent === 'claude'
+  const opencode = agent === 'opencode'
   const [shown, setShown] = useState(false)
   const [values, setValues] = useState(draft)
   const [template, setTemplate] = useState('')
@@ -113,7 +124,7 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
     {draft.copy && <p>已复制非敏感配置，请填写新密钥。</p>}
     <label>名称<input autoFocus required maxLength={64} {...field('name')} placeholder="例如：工作账号"/></label>
     <label>接口地址<input type="url" required maxLength={500} value={values.endpoint || ''} onChange={e => updateEndpoint(e.target.value)} placeholder={preset[agent].endpoint}/></label>
-    <p>{claude ? 'Anthropic Messages 根地址，不含 /v1/messages。' : 'OpenAI Responses 根地址，通常以 /v1 结尾，不含 /responses。'}</p>
+    <p>{claude ? 'Anthropic Messages 根地址，不含 /v1/messages。' : opencode ? 'OpenAI 兼容接口根地址，通常以 /v1 结尾。' : 'OpenAI Responses 根地址，通常以 /v1 结尾，不含 /responses。'}</p>
     <div className="ah-provider-pair">
       <label>模型 ID
         <span className="ah-provider-model-field">
@@ -127,7 +138,7 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
       </label>
       {claude ? <label>鉴权方式<select name="auth" value={values.auth || 'bearer'} onChange={e => setValues({ ...values, auth: e.target.value })}>
         <option value="bearer">Bearer Token</option><option value="api-key">Anthropic API Key</option>
-      </select></label> : <label>推理强度<select {...field('effort')}>
+      </select></label> : opencode ? null : <label>推理强度<select {...field('effort')}>
         <option value="">沿用 Codex 设置</option>
         {['minimal', 'low', 'medium', 'high', 'xhigh'].map(level => <option key={level}>{level}</option>)}
       </select></label>}

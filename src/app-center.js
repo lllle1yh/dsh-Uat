@@ -1,16 +1,13 @@
-import { createCanvas } from './canvas-model.js'
-
 const checkInterval = 6 * 60 * 60 * 1000
 const message = error => /unknown method/i.test(error.message) ? '应用中心尚未加载，请刷新或重启 DSH。' : error.message
 
 export function createAppCenter({ request, read, save, onChanged }) {
-  const canvas = createCanvas({ request, read, save })
   const listeners = new Set()
   let disposed = false, version = 0, statusTimer, checkTimer, jobGeneration = 0
   let queue = []
   const lastCheck = Number(read('last-update-check')) || 0
   let state = {
-    visible: false, focus: '', page: 'library', items: [], error: '', pending: false, checking: false, loading: false,
+    visible: false, focus: '', items: [], error: '', pending: false, checking: false, loading: false,
     job: null, checkedAt: Math.min(Date.now(), lastCheck), ready: false, auto: read('check-updates') !== '0',
     autoUpdate: read('auto-update') === '1',
   }
@@ -68,7 +65,6 @@ export function createAppCenter({ request, read, save, onChanged }) {
     else if (completed && job.action !== 'open') {
       if (job.status === 'success') {
         onChanged()
-        canvas.invalidate()
         void load().then(autoUpdateNext)
       } else {
         queue = []
@@ -116,22 +112,15 @@ export function createAppCenter({ request, read, save, onChanged }) {
   }
   schedule()
   return {
-    canvas,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
     snapshot: () => state,
     show(focus = '') {
-      patch({ visible: true, focus, page: !focus ? 'library' : ['cc-switch','doubao','codex-desktop'].includes(focus) ? 'manage' : 'agents' })
-      if (!focus) void canvas.load()
+      patch({ visible: true, focus })
       if (focus || state.auto) void load(state.auto && Date.now() - state.checkedAt >= checkInterval)
     },
     agents() {
-      patch({ visible: true, page: 'agents', focus: '' })
+      patch({ visible: true, focus: '' })
       void load()
-    },
-    page(page) {
-      patch({ page, focus: '' })
-      if (page === 'library') void canvas.load()
-      else void load()
     },
     hide() { patch({ visible: false }) },
     auto(value) {
@@ -148,7 +137,6 @@ export function createAppCenter({ request, read, save, onChanged }) {
     },
     load, invoke,
     dispose() {
-      canvas.dispose()
       disposed = true
       clearTimeout(statusTimer)
       clearTimeout(checkTimer)

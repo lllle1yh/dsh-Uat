@@ -1,0 +1,4 @@
+id: copilot-fixture-1
+name: "Copilot Demo"
+cwd: C:/demo/copilot
+client_name: github/cli

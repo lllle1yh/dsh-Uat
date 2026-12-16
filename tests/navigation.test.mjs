@@ -12,9 +12,6 @@ async function workspace(t, sharedStorage) {
       builder.onLoad({ filter: /[\\/]terminal\.js$/ }, () => ({
         contents: 'export const createTerminal = () => ({ focus() {}, dispose() {} })',
       }))
-      builder.onLoad({ filter: /[\\/]desktop-panel\.jsx$/ }, () => ({
-        contents: 'export const desktopApps = {}, createDesktopSession = () => ({ dispose() {} })',
-      }))
     } }],
   })
   const storage = sharedStorage || new Map()

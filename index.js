@@ -31,8 +31,6 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { listProfiles, profileOptions } from './src/cc-switch.js'
 import { providers, changeProvider, localOptions, listModels } from './src/providers.js'
-import { createDesktopHost } from './src/desktop-host.js'
-import { createAppLibrary } from './src/app-library.js'
 import { createSoftwareManager, softwareCliDir } from './src/software.js'
 import { searchDirs, refreshSearchDirs } from './src/software-windows.js'
 import { allAgents, resolveAgent, saveCustomAgent, deleteCustomAgent, agentTokens } from './src/agents.js'
@@ -1056,7 +1054,7 @@ async function allocateTerminal(state, ctx, slot, spec) {
   const agentDef = await resolveAgent(agent)
   const themeArgs = agentDef.id === 'claude' && typeof spec.light === 'boolean' ? await claudeThemeArgs(spec.light) : []
   const argv = terminalArgv(agentDef, { resumeId, fork: spec.fork, extra: themeArgs })
-  if (spec.profileId && agent !== 'claude' && agent !== 'codex') throw new Error('该智能体不支持服务商配置')
+  if (spec.profileId && agent !== 'claude' && agent !== 'codex' && agent !== 'opencode') throw new Error('该智能体不支持服务商配置')
   const profile = spec.profileId?.startsWith('local:') ? await localOptions(agent, spec.profileId)
     : spec.profileId ? await profileOptions(agent, spec.profileId) : null
   if (profile) argv.push(...profile.args)
@@ -1265,7 +1263,7 @@ async function dispatch(state, ctx, body, res) {
   const args = body?.args ?? {}
   switch (method) {
     case 'agents':
-      return { agents: await agentList(), providerApi: 1, softwareApi: 1, desktopApi: 3, libraryApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
+      return { agents: await agentList(), providerApi: 1, softwareApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
     case 'saveImage':
       return saveImage(args)
     case 'deleteSession':
@@ -1274,20 +1272,9 @@ async function dispatch(state, ctx, body, res) {
       return saveCustomAgent(args)
     case 'deleteAgent':
       return deleteCustomAgent(args?.id)
-    case 'appLibrary':
-      return state.library.list({ refresh: args.refresh === true })
-    case 'appIcons':
-      return state.library.icons(args.ids)
-    case 'appImport':
-      return state.library.pick()
-    case 'appForget':
-      return state.library.forget(args.id)
-    case 'desktopIcons':
-      return state.desktop.icons()
     case 'softwareList':
       return state.software.list({ checkUpdates: args.checkUpdates === true })
     case 'softwareStart':
-      state.desktop.invalidate()
       return state.software.start({ id: args.id, action: args.action, location: args.location })
     case 'softwareStatus':
       return state.software.status()
@@ -1297,12 +1284,6 @@ async function dispatch(state, ctx, body, res) {
       return providers()
     case 'providerModels':
       return listModels(args)
-    case 'desktopSync':
-      return state.desktop.sync(args)
-    case 'desktopClose':
-      return state.desktop.closeWindow(args)
-    case 'desktopRelease':
-      return state.desktop.release(args)
     case 'saveProvider':
     case 'deleteProvider': {
       if (state.closed) throw new Error('插件已关闭')
@@ -1344,9 +1325,8 @@ async function dispatch(state, ctx, body, res) {
  * @param {object} ctx Cordis context
  */
 export function apply(ctx) {
-  const library = createAppLibrary()
   const state = {
-    library, software: createSoftwareManager(), desktop: createDesktopHost({ library }),
+    software: createSoftwareManager(),
     providerWrite: Promise.resolve(),
     runs: new Map(), seq: 0, cache: new Map(), terms: new Map(), clients: new Map(),
     peers: new Set(), pending: new Set(), abort: new AbortController(), closed: false,
@@ -1360,7 +1340,7 @@ export function apply(ctx) {
       for (const run of state.runs.values()) {
         if (run.status === 'running') stopRun(state, { runId: run.id })
       }
-      await Promise.allSettled([state.desktop.dispose(), state.library.dispose(), state.software.dispose(), state.providerWrite, ...state.pending, ...closing])
+      await Promise.allSettled([state.software.dispose(), state.providerWrite, ...state.pending, ...closing])
       state.clients.clear()
     },
     'agent-hangar: terminal cleanup',
