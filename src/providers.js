@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { access, copyFile, mkdir, readdir, readFile, rename, symlink, unlink, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, readdir, readFile, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join, isAbsolute, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
@@ -151,10 +151,28 @@ export async function changeProvider(args, remove = false) {
 // Pi reads custom providers from <agentDir>/models.json. Build a small profile
 // directory that links the user's existing settings/sessions and overlays only
 // the Hangar provider, without editing the user's own models.json.
+async function exists(path) {
+  return access(path).then(() => true, () => false)
+}
+
+async function prunePiProfiles(keepName) {
+  const folder = join(storage(), 'provider-profiles')
+  let entries = []
+  try { entries = await readdir(folder, { withFileTypes: true }) } catch { return }
+  const cutoff = Date.now() - 7 * 24 * 60 * 60_000
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith('pi-') || entry.name === keepName) continue
+    const path = join(folder, entry.name)
+    const info = await stat(path).catch(() => null)
+    if (info && info.mtimeMs < cutoff) await rm(path, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 async function preparePiProfile(id, model, endpoint, key) {
   const source = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent')
   const safeId = String(id).replace(/[^a-zA-Z0-9-]/g, '').slice(-60) || 'profile'
-  const target = join(storage(), 'provider-profiles', 'pi-' + safeId)
+  const name = 'pi-' + safeId
+  const target = join(storage(), 'provider-profiles', name)
   let existing = {}
   try {
     const raw = await readFile(join(source, 'models.json'), 'utf8')
@@ -176,14 +194,17 @@ async function preparePiProfile(id, model, endpoint, key) {
     if (entry.name === 'models.json') continue
     const from = join(source, entry.name)
     const to = join(target, entry.name)
-    if (await access(to).then(() => true, () => false)) continue
     try {
-      if (entry.isDirectory()) await symlink(from, to, process.platform === 'win32' ? 'junction' : 'dir')
-      else if (entry.isFile()) await copyFile(from, to)
+      if (entry.isDirectory()) {
+        if (!(await exists(to))) await symlink(from, to, process.platform === 'win32' ? 'junction' : 'dir')
+      } else if (entry.isFile()) {
+        // Refresh copied settings/credentials on every launch.
+        await copyFile(from, to)
+      }
     } catch { /* optional entry */ }
   }
   const sessionsTarget = join(target, 'sessions')
-  if (!(await access(sessionsTarget).then(() => true, () => false))) {
+  if (!(await exists(sessionsTarget))) {
     const sessionsSource = join(source, 'sessions')
     await mkdir(sessionsSource, { recursive: true })
     try { await symlink(sessionsSource, sessionsTarget, process.platform === 'win32' ? 'junction' : 'dir') } catch { /* fallback below */ }
@@ -196,6 +217,7 @@ async function preparePiProfile(id, model, endpoint, key) {
     await unlink(temp).catch(() => {})
     throw new Error('无法写入 Pi 服务商配置：' + (error?.message || String(error)))
   }
+  void prunePiProfiles(name)
   return target
 }
 
