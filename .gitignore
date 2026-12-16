@@ -34,3 +34,6 @@ Thumbs.db
 AGENTS.md
 AGENT.md
 CLAUDE.md
+
+# Sample fixtures used by regression tests
+!tests/fixtures/**/*.jsonl

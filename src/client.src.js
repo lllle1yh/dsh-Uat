@@ -278,12 +278,15 @@ function Console({ workspace, tab, drawer = false, onToggleDrawer }) {
       <span>{tab.message}</span><button className="ah-command" onClick={() => workspace.open(tab, tab.id)}>
         <RotateCcw size={14}/>重新打开</button>
     </div>}
+    {tab.imageNotice?.restored && <div className="ah-restore-banner" role="status">
+      <RotateCcw size={13}/><span>{tab.imageNotice.text}</span>
+    </div>}
     <div className="ah-status">
       {onToggleDrawer && <Tool icon={PanelLeft} label={drawer ? '收起会话列表' : '展开会话列表'} aria-pressed={drawer} onClick={onToggleDrawer}/>}
       <i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span>
       {tab.profileName && <><span className="ah-cut" title={tab.profileName}>{tab.profileName}</span><span className="ah-divider">/</span></>}
       <span className="ah-cut" title={tab.cwd}>{tab.cwd}</span><span className="ah-space"/>
-      {tab.imageNotice && <span className="ah-image-notice" role="status" data-error={tab.imageNotice.error || undefined}
+      {tab.imageNotice && !tab.imageNotice.restored && <span className="ah-image-notice" role="status" data-error={tab.imageNotice.error || undefined}
         title={tab.imageNotice.text}>{tab.imageNotice.text}</span>}
       <TerminalThemePicker workspace={workspace} preference={workspace.snapshot().terminalTheme}/>
       <Tool icon={Minus} label="缩小字号" disabled={workspace.snapshot().font <= 9} onClick={() => { workspace.setFont(workspace.snapshot().font - 1); terminal.focus() }}/>

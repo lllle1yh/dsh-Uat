@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parsePiSession, piMessages, piSessions } from '../src/pi.js'
@@ -23,6 +23,8 @@ test('Pi sessions are parsed from jsonl trees and listed newest first', async t 
     { type: 'session_info', id: 'n1', parentId: 'm1', name: 'Named session' },
     { type: 'message', id: 'm2', parentId: 'n1', message: { role: 'assistant', content: [{ type: 'text', text: 'Hi there' }], timestamp: 4 } },
   ].map(row => JSON.stringify(row)).join('\n'))
+  await utimes(older, new Date('2026-12-14T10:00:00Z'), new Date('2026-12-14T10:00:00Z'))
+  await utimes(newer, new Date('2026-12-15T10:00:00Z'), new Date('2026-12-15T10:00:00Z'))
   const parsed = parsePiSession(await (await import('node:fs/promises')).readFile(newer, 'utf8'))
   assert.equal(parsed.id, '22222222-2222-4222-8222-222222222222')
   assert.equal(parsed.cwd, 'C:/demo/project')

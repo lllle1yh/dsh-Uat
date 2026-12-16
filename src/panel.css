@@ -323,3 +323,6 @@
 .ah-dormant-card span { max-width:80%; font-size:12px }
 .ah-dormant-card .ah-command { margin-top:6px }
 .ah-dormant-card small { font-size:12px }
+
+.ah-restore-banner { flex:none; display:flex; align-items:center; gap:6px; padding:7px 12px; border-top:1px solid var(--line); background:var(--wash); color:var(--blue); font-size:12px; }
+.ah-restore-banner svg { flex:none; }

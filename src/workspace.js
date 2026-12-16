@@ -154,7 +154,7 @@ export function createWorkspace(ctx, options = {}) {
       persist(state.tabs.map(renamed), state.active, state.previous.map(renamed))
     }
   }
-  function tabNotice(id, text, error = false) {
+  function tabNotice(id, text, error = false, restored = false) {
     clearTimeout(noticeTimers.get(id))
     noticeTimers.delete(id)
     if (!terminals.has(id)) return
@@ -162,11 +162,11 @@ export function createWorkspace(ctx, options = {}) {
       patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: null } : t) })
       return
     }
-    patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: { text, error } } : t) })
+    patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: { text, error, restored } } : t) })
     noticeTimers.set(id, setTimeout(() => {
       noticeTimers.delete(id)
       if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: null } : t) })
-    }, error ? 6000 : 3500))
+    }, error || restored ? 8000 : 3500))
   }
   function markRead(item, tab) {
     const { key } = sessionIdentity(item, tab)
@@ -416,7 +416,7 @@ export function createWorkspace(ctx, options = {}) {
       saveOpenTabs(state.tabs, null)
     } else if (active) {
       select(active)
-      tabNotice(active, '已恢复上次会话（DSH 重启前的进程已停止）')
+      tabNotice(active, '已恢复上次会话（DSH 重启前的进程已停止）', false, true)
     }
     save('open-tabs-restore-v1', JSON.stringify({
       at: Date.now(), saved: saved.tabs.length, restored: active ? 1 : 0,

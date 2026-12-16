@@ -1,0 +1,2 @@
+{"type":"user","sessionId":"qwen-fixture-1","cwd":"C:/demo/qwen","message":{"parts":[{"text":"Hello Qwen"}]}}
+{"type":"assistant","sessionId":"qwen-fixture-1","cwd":"C:/demo/qwen","message":{"parts":[{"text":"Hello from Qwen"}]}}

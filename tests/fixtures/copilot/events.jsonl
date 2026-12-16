@@ -1,0 +1,9 @@
+{"type":"session.start","data":{"sessionId":"copilot-fixture-1","copilotVersion":"1.0.105","context":{"cwd":"C:/demo/copilot"}},"id":"e1","timestamp":"2026-12-16T10:00:00.000Z","parentId":null}
+{"type":"user.message","data":{"content":"Inspect the project","source":"user"},"id":"e2","timestamp":"2026-12-16T10:00:01.000Z","parentId":"e1"}
+{"type":"user.message","data":{"content":"<system_notification>background task finished</system_notification>"},"id":"e3","parentId":"e2"}
+{"type":"user.message","data":{"content":"subagent prompt","source":"agent-42"},"id":"e4","parentId":"e2"}
+{"type":"assistant.message","data":{"content":"","toolRequests":[{"toolCallId":"t1","name":"bash","arguments":{"command":"ls"}}]},"id":"e5","parentId":"e4"}
+{"type":"assistant.message","data":{"content":"Here is the summary."},"id":"e6","timestamp":"2026-12-16T10:00:02.000Z","parentId":"e5"}
+{"type":"assistant.message","data":{"content":"subagent answer","agentId":"agent-42"},"id":"e7","parentId":"e4"}
+{"type":"tool.execution_complete","data":{"toolCallId":"t1","success":true,"result":{"content":"ok"}},"id":"e8","parentId":"e5"}
+{"type":"assistant.message","data":{"content":"trunc

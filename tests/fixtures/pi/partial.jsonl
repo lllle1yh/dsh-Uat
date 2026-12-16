@@ -1,0 +1,3 @@
+{"type":"session","id":"pi-bad"}
+not-json
+{"type":"message","message":{"role":"assistant","content":"partial"}}
