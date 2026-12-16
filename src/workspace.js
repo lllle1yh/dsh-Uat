@@ -56,7 +56,6 @@ export function createWorkspace(ctx, options = {}) {
   const desktops = new Map()
   const views = new Map()
   const noticeTimers = new Map()
-  const savedOpenTabs = readOpenTabs()
   const sessionWatch = new Map()
   let disposed = false
   let restoreTimer = null
@@ -92,7 +91,7 @@ export function createWorkspace(ctx, options = {}) {
   // Terminal sessions and agent history open under the native 对话 view.
   function showConversationView() {
     if (state.dshView !== 'chat') patch({ dshView: 'chat' })
-    openConversation()
+    try { openConversation() } catch { /* native tabs may not be mounted yet */ }
   }
   function saveOpenTabs(tabs, active) {
     const rows = tabs.filter(tab => !tab.desktop && typeof tab.agent === 'string' && tab.cwd && typeof tab.title === 'string')
@@ -217,7 +216,7 @@ export function createWorkspace(ctx, options = {}) {
   }
   function open({ agent, cwd, resumeId, title, forkSource }, replaceId = null, previousItem = null, restoring = false) {
     if (!cwd || typeof agent !== 'string' || !agent) return
-    if (state.agentList.length && !state.agentList.some(item => item.id === agent)) return
+    if (!restoring && state.agentList.length && !state.agentList.some(item => item.id === agent)) return
     const existing = resumeId && state.tabs.find(t => t.agent === agent && t.resumeId === resumeId)
     if (existing && !replaceId) { select(existing.id); showConversationView(); return existing.id }
     const id = crypto.randomUUID()
@@ -350,19 +349,27 @@ export function createWorkspace(ctx, options = {}) {
     onChanged: () => { freshUntil = 0; void refresh(true) },
   })
   function restoreOpenTabs() {
-    if (!savedOpenTabs.tabs.length) return
+    const saved = readOpenTabs()
+    if (!saved.tabs.length) return
     const mapping = new Map()
-    for (const item of savedOpenTabs.tabs) {
-      const id = open({ agent: item.agent, cwd: item.cwd, title: item.title, resumeId: item.resumeId }, null, null, true)
-      if (id && item.id) mapping.set(item.id, id)
+    const errors = []
+    for (const item of saved.tabs) {
+      try {
+        const id = open({ agent: item.agent, cwd: item.cwd, title: item.title, resumeId: item.resumeId }, null, null, true)
+        if (id) { if (item.id) mapping.set(item.id, id) }
+        else errors.push(item.agent + ': open returned empty')
+      } catch (error) {
+        errors.push(item.agent + ': ' + (error?.message || String(error)))
+      }
     }
-    if (savedOpenTabs.active === null) {
+    if (saved.active === null) {
       if (state.active) patch({ active: null })
       saveOpenTabs(state.tabs, null)
-      return
+    } else {
+      const activeId = mapping.get(saved.active)
+      if (activeId) select(activeId)
     }
-    const activeId = mapping.get(savedOpenTabs.active)
-    if (activeId) select(activeId)
+    save('open-tabs-restore-v1', JSON.stringify({ at: Date.now(), saved: saved.tabs.length, restored: mapping.size, errors }))
   }
   restoreTimer = setTimeout(() => {
     restoreTimer = null
@@ -541,6 +548,7 @@ export function createWorkspace(ctx, options = {}) {
       patch({ terminalTheme })
     },
     dispose() {
+      saveOpenTabs(state.tabs, state.active)
       disposed = true
       for (const timer of sessionWatch.values()) clearTimeout(timer)
       sessionWatch.clear()
