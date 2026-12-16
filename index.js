@@ -1054,7 +1054,7 @@ async function allocateTerminal(state, ctx, slot, spec) {
   const agentDef = await resolveAgent(agent)
   const themeArgs = agentDef.id === 'claude' && typeof spec.light === 'boolean' ? await claudeThemeArgs(spec.light) : []
   const argv = terminalArgv(agentDef, { resumeId, fork: spec.fork, extra: themeArgs })
-  if (spec.profileId && agent !== 'claude' && agent !== 'codex' && agent !== 'opencode') throw new Error('该智能体不支持服务商配置')
+  if (spec.profileId && !['claude', 'codex', 'opencode', 'pi', 'qwen'].includes(agent)) throw new Error('该智能体不支持服务商配置')
   const profile = spec.profileId?.startsWith('local:') ? await localOptions(agent, spec.profileId)
     : spec.profileId ? await profileOptions(agent, spec.profileId) : null
   if (profile) argv.push(...profile.args)

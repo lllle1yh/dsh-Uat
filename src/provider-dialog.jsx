@@ -6,6 +6,8 @@ const preset = {
   codex: { name: 'OpenAI', endpoint: 'https://api.openai.com/v1' },
   claude: { name: 'Anthropic', endpoint: 'https://api.anthropic.com', auth: 'api-key' },
   opencode: { name: 'OpenAI 兼容', endpoint: 'https://api.openai.com/v1' },
+  pi: { name: 'OpenAI 兼容', endpoint: 'https://api.openai.com/v1' },
+  qwen: { name: 'OpenAI 兼容', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
 }
 const presetOptions = {
   claude: [
@@ -26,6 +28,24 @@ const presetOptions = {
     { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080/v1', auth: 'bearer' },
   ],
   opencode: [
+    { id: 'custom', name: '自定义' },
+    { id: 'official', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', auth: 'bearer' },
+    { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', auth: 'bearer' },
+    { id: 'kimi', name: 'Kimi Code', endpoint: 'https://api.moonshot.cn/v1', auth: 'bearer' },
+    { id: 'zhipu', name: '智谱 GLM', endpoint: 'https://open.bigmodel.cn/api/paas/v4', auth: 'bearer' },
+    { id: 'qwen', name: 'Qwen Code', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', auth: 'bearer' },
+    { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080/v1', auth: 'bearer' },
+  ],
+  pi: [
+    { id: 'custom', name: '自定义' },
+    { id: 'official', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', auth: 'bearer' },
+    { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', auth: 'bearer' },
+    { id: 'kimi', name: 'Kimi Code', endpoint: 'https://api.moonshot.cn/v1', auth: 'bearer' },
+    { id: 'zhipu', name: '智谱 GLM', endpoint: 'https://open.bigmodel.cn/api/paas/v4', auth: 'bearer' },
+    { id: 'qwen', name: 'Qwen Code', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', auth: 'bearer' },
+    { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080/v1', auth: 'bearer' },
+  ],
+  qwen: [
     { id: 'custom', name: '自定义' },
     { id: 'official', name: 'OpenAI', endpoint: 'https://api.openai.com/v1', auth: 'bearer' },
     { id: 'deepseek', name: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1', auth: 'bearer' },
@@ -58,7 +78,7 @@ export function ProviderDialog({ workspace }) {
 
 function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
   const claude = agent === 'claude'
-  const opencode = agent === 'opencode'
+  const opencode = agent === 'opencode' || agent === 'pi' || agent === 'qwen'
   const [shown, setShown] = useState(false)
   const [values, setValues] = useState(draft)
   const [template, setTemplate] = useState('')

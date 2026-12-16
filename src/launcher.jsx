@@ -282,7 +282,7 @@ export function Launcher({ workspace, state, open, drawer }) {
           <Brand agent={agent} size={drawer ? 24 : 34}/><span className="ah-cut">{labels[agent] || agent}</span>
           {missing ? <small>{installable ? '去安装' : '未安装'}</small> : <Plus size={17}/>}
           </button>
-          {(agent === 'claude' || agent === 'codex' || agent === 'opencode') && <ProfilePicker agent={agent} workspace={workspace} state={state}/>}
+          {['claude', 'codex', 'opencode', 'pi', 'qwen'].includes(agent) && <ProfilePicker agent={agent} workspace={workspace} state={state}/>}
         </div>
       })}
     </div>

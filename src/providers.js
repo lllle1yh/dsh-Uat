@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, rename, unlink, writeFile, access } from 'node:fs/promises'
+import { access, copyFile, mkdir, readdir, readFile, rename, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join, isAbsolute, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
@@ -8,7 +8,7 @@ import { claudeModels, efforts, launchOptions, listProfiles, profileOptions, val
 const windows = process.platform === 'win32'
 const storage = () => join(homedir(), '.dsh', 'agent-hangar')
 const filename = 'providers-v1.json'
-const supported = agent => agent === 'claude' || agent === 'codex' || agent === 'opencode'
+const supported = agent => ['claude', 'codex', 'opencode', 'pi', 'qwen'].includes(agent)
 
 function powershell(script, input = '') {
   const command = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -148,6 +148,57 @@ export async function changeProvider(args, remove = false) {
   return row ? visible(row) : { removed: true }
 }
 
+// Pi reads custom providers from <agentDir>/models.json. Build a small profile
+// directory that links the user's existing settings/sessions and overlays only
+// the Hangar provider, without editing the user's own models.json.
+async function preparePiProfile(id, model, endpoint, key) {
+  const source = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent')
+  const safeId = String(id).replace(/[^a-zA-Z0-9-]/g, '').slice(-60) || 'profile'
+  const target = join(storage(), 'provider-profiles', 'pi-' + safeId)
+  let existing = {}
+  try {
+    const raw = await readFile(join(source, 'models.json'), 'utf8')
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) existing = parsed
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw new Error('Pi 的 models.json 无法解析，无法注入服务商配置')
+  }
+  const providers = existing.providers && typeof existing.providers === 'object' && !Array.isArray(existing.providers)
+    ? { ...existing.providers } : {}
+  providers.hangar = {
+    name: 'Hangar', baseUrl: endpoint, apiKey: key, api: 'openai-completions',
+    models: [{ id: model, name: model }],
+  }
+  await mkdir(target, { recursive: true, mode: 0o700 })
+  let entries = []
+  try { entries = await readdir(source, { withFileTypes: true }) } catch { /* new Pi install */ }
+  for (const entry of entries) {
+    if (entry.name === 'models.json') continue
+    const from = join(source, entry.name)
+    const to = join(target, entry.name)
+    if (await access(to).then(() => true, () => false)) continue
+    try {
+      if (entry.isDirectory()) await symlink(from, to, process.platform === 'win32' ? 'junction' : 'dir')
+      else if (entry.isFile()) await copyFile(from, to)
+    } catch { /* optional entry */ }
+  }
+  const sessionsTarget = join(target, 'sessions')
+  if (!(await access(sessionsTarget).then(() => true, () => false))) {
+    const sessionsSource = join(source, 'sessions')
+    await mkdir(sessionsSource, { recursive: true })
+    try { await symlink(sessionsSource, sessionsTarget, process.platform === 'win32' ? 'junction' : 'dir') } catch { /* fallback below */ }
+  }
+  const temp = join(target, 'models.json.' + randomUUID() + '.tmp')
+  try {
+    await writeFile(temp, JSON.stringify({ ...existing, providers }, null, 2), { flag: 'wx', mode: 0o600 })
+    await rename(temp, join(target, 'models.json'))
+  } catch (error) {
+    await unlink(temp).catch(() => {})
+    throw new Error('无法写入 Pi 服务商配置：' + (error?.message || String(error)))
+  }
+  return target
+}
+
 export async function localOptions(agent, id) {
   const row = (await localRows()).find(r => r.agent === agent && r.id === id)
   if (!row) throw new Error('所选本地配置已移除，请重选')
@@ -171,6 +222,14 @@ export async function localOptions(agent, id) {
       },
     }
     return { env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(content) }, args: ['-m', 'hangar/' + row.model] }
+  } else if (agent === 'pi') {
+    const profileDir = await preparePiProfile(row.id, row.model, row.endpoint, key)
+    return { env: { PI_CODING_AGENT_DIR: profileDir }, args: ['--provider', 'hangar', '--model', row.model] }
+  } else if (agent === 'qwen') {
+    return {
+      env: { OPENAI_API_KEY: key, OPENAI_BASE_URL: row.endpoint, OPENAI_MODEL: row.model },
+      args: [],
+    }
   } else {
     const config = ['model_provider="local"', 'model="' + row.model + '"']
     if (row.effort) config.push('model_reasoning_effort="' + row.effort + '"')

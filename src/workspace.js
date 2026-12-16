@@ -6,7 +6,7 @@ import { projectHistory, readFlags, sessionIdentity, updateFlags } from './sessi
 import { labels, updateLabels } from './agent-labels.js'
 import { normalizeTheme } from './terminal-theme.js'
 
-const profileAgents = ['claude', 'codex', 'opencode']
+const profileAgents = ['claude', 'codex', 'opencode', 'pi', 'qwen']
 const historyTtl = 15_000
 const initialFilters = { query: '', provider: '', local: false, named: false }
 export const basename = path => path?.split(/[\\/]/).filter(Boolean).pop() || path || ''

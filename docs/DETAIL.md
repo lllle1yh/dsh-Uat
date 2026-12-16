@@ -33,7 +33,7 @@ dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入�
 
 ## 服务商
 
-- Claude Code、Codex、OpenCode 支持「使用原有登录」和本地加密配置；Claude Code、Codex 还支持读取本机 CC Switch 配置。OpenCode 启动时通过 `OPENCODE_CONFIG_CONTENT` 注入临时自定义 provider，不修改其全局配置。
+- Claude Code、Codex、OpenCode、Pi、Qwen Code 支持「使用原有登录」和本地加密配置；Claude Code、Codex 还支持读取本机 CC Switch 配置。OpenCode 通过 `OPENCODE_CONFIG_CONTENT` 注入临时 provider；Pi 通过临时 agent 配置目录（链接原会话/设置并合并 `models.json`）注入；Qwen Code 通过 `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` 环境变量注入，均不改全局配置。
 - 编辑本地配置时可填写接口地址/密钥后「获取模型」；CC Switch 和本地配置列表条目都可以测试连接并获取模型（结果显示延迟和数量，5 分钟内缓存）。
 - 模板包含 Anthropic / OpenAI / DeepSeek / Kimi Code / 智谱 GLM / Qwen Code / 本地网关。
 - 密钥由当前 Windows 用户加密保存；修改只影响之后新建或重启的会话，不改写 CC Switch 或 CLI 的全局配置。
