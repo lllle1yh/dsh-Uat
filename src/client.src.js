@@ -212,10 +212,15 @@ function UnifiedTabsPortal({ workspace }) {
       if (mount.parentElement !== header || mount.previousElementSibling !== row) header.insertBefore(mount, row.nextSibling)
       setHost(current => current === mount ? current : mount)
     }
+    let frame = 0
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => { frame = 0; sync() })
+    }
     sync()
-    const observer = new MutationObserver(sync)
+    const observer = new MutationObserver(schedule)
     observer.observe(document.body, { subtree: true, childList: true })
-    return () => { observer.disconnect(); mount.remove(); setHost(null) }
+    return () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame); mount.remove(); setHost(null) }
   }, [])
   return host ? createPortal(<UnifiedTabs workspace={workspace}/>, host) : null
 }

@@ -55,6 +55,17 @@ export async function findSwitch() {
   return installed
 }
 
+const decryptedKeys = new Map()
+
+async function decryptRowKey(row) {
+  const cacheKey = row.agent + '\0' + row.id + '\0' + row.encrypted
+  if (decryptedKeys.has(cacheKey)) return decryptedKeys.get(cacheKey)
+  const value = await protect(row.encrypted, true)
+  if (decryptedKeys.size >= 64) decryptedKeys.clear()
+  decryptedKeys.set(cacheKey, value)
+  return value
+}
+
 async function localRows() {
   try {
     const rows = JSON.parse(await readFile(join(storage(), filename), 'utf8'))
@@ -141,7 +152,7 @@ export async function localOptions(agent, id) {
   const row = (await localRows()).find(r => r.agent === agent && r.id === id)
   if (!row) throw new Error('所选本地配置已移除，请重选')
   validate(row)
-  const key = await protect(row.encrypted, true)
+  const key = await decryptRowKey(row)
   let settings
   if (agent === 'claude') {
     const env = { ANTHROPIC_BASE_URL: row.endpoint, ANTHROPIC_MODEL: row.model }
@@ -201,7 +212,7 @@ export async function listModels(args = {}, request = fetch) {
   let key = typeof args.apiKey === 'string' ? args.apiKey.trim() : ''
   if (!key && typeof args.id === 'string' && args.id) {
     const row = (await localRows()).find(item => item.agent === agent && item.id === args.id)
-    if (row && row.endpoint === endpoint) key = await protect(row.encrypted, true)
+    if (row && row.endpoint === endpoint) key = await decryptRowKey(row)
   }
   if (!key) throw new Error('请先填写 API Key，再获取模型列表')
   if (key.length > 8192 || /\s/.test(key)) throw new Error('请填写不含空格的密钥')

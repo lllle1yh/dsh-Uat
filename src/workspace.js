@@ -91,19 +91,28 @@ export function createWorkspace(ctx, options = {}) {
   }
   // Terminal sessions and agent history open under the native 对话 view.
   function focusConversationView() {
-    try { openConversation() } catch { /* native tabs may not be mounted yet */ }
+    try { return openConversation() !== false } catch { return false }
   }
   function showConversationView() {
     if (state.dshView !== 'chat') patch({ dshView: 'chat' })
     // Leave Plugins / Settings / other main panels before focusing the conversation view.
-    try { ctx?.layout?.selectPanel?.(null) } catch { /* layout unavailable */ }
-    focusConversationView()
-    if (conversationSyncTimer) clearTimeout(conversationSyncTimer)
-    // The conversation DOM mounts asynchronously after selectPanel(null); retry once.
-    conversationSyncTimer = setTimeout(() => {
-      conversationSyncTimer = null
-      if (!disposed) focusConversationView()
-    }, 60)
+    let switched = false
+    try {
+      const layout = ctx?.layout
+      const snapshot = layout?.panelInfo?.getSnapshot?.()
+      const panel = snapshot ? snapshot.activePanelId : undefined
+      if (panel !== null && panel !== undefined) { layout?.selectPanel?.(null); switched = true }
+      else if (panel === undefined && typeof layout?.selectPanel === 'function') { layout.selectPanel(null); switched = true }
+    } catch { /* layout unavailable */ }
+    const focused = focusConversationView()
+    if (conversationSyncTimer) { clearTimeout(conversationSyncTimer); conversationSyncTimer = null }
+    if (switched || !focused) {
+      // The conversation DOM mounts asynchronously after selectPanel(null); retry once.
+      conversationSyncTimer = setTimeout(() => {
+        conversationSyncTimer = null
+        if (!disposed) focusConversationView()
+      }, 60)
+    }
   }
   function saveOpenTabs(tabs, active) {
     const rows = tabs.filter(tab => !tab.desktop && typeof tab.agent === 'string' && tab.cwd && typeof tab.title === 'string')
@@ -393,7 +402,6 @@ export function createWorkspace(ctx, options = {}) {
     setSessionMenu(sessionMenu) { patch({ sessionMenu }) },
     forkSession(item, id) {
       if (!id || !(state.sessionFork === true || state.sessionFork[item.agent]) || state.agents[item.agent] !== true) return
-      showConversationView()
       open({ agent: item.agent, cwd: item.cwd, title: item.title + ' · 分叉', forkSource: id })
     },
     desktop: id => desktops.get(id),
@@ -438,7 +446,6 @@ export function createWorkspace(ctx, options = {}) {
     },
     toggleMenu() { patch({ menuOpen: !state.menuOpen }) },
     startInProject(agent, cwd, item) {
-      showConversationView()
       open({ agent, cwd, title: item?.title, resumeId: item?.id })
     },
     showTab(id) {

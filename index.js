@@ -748,15 +748,19 @@ async function openTerminal(args) {
 const WS_PATH = '/agent-hangar/ws'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 let claudeThemeDir
+const claudeThemeFiles = new Map()
 
 // Claude Code keeps its own theme setting; make it follow the terminal's
 // light/dark surface via a temporary --settings overlay.
 async function claudeThemeArgs(light) {
+  const mode = light ? 'light' : 'dark'
+  if (claudeThemeFiles.has(mode)) return ['--settings', claudeThemeFiles.get(mode)]
   try {
     claudeThemeDir ??= mkdtemp(join(tmpdir(), 'a2hub-claude-'))
     const folder = await claudeThemeDir
-    const file = join(folder, `theme-${light ? 'light' : 'dark'}.json`)
-    await writeFile(file, JSON.stringify({ theme: light ? 'light' : 'dark' }), { mode: 0o600 })
+    const file = join(folder, `theme-${mode}.json`)
+    await writeFile(file, JSON.stringify({ theme: mode }), { mode: 0o600 })
+    claudeThemeFiles.set(mode, file)
     return ['--settings', file]
   } catch {
     return []
