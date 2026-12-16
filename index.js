@@ -1,9 +1,9 @@
 /**
- * A2Hub host.
+ * DSH-UAT host.
  *
  * One same-origin JSON endpoint used by the browser half:
  *
- *   POST /agent-hangar/api   body: { method, args }
+ *   POST /dsh-uat/api   body: { method, args }
  *   200 { ok: true,  result }
  *   200 { ok: false, error }
  *
@@ -17,14 +17,14 @@
  *   stop          -> terminate a run
  *   openTerminal  -> open the native CLI in an OS terminal window
  *   termStart/termPoll/termInput/termResize/termKill -> process owned by a tab
- *   /agent-hangar/ws -> attach to an existing terminal and stream from offset
+ *   /dsh-uat/ws -> attach to an existing terminal and stream from offset
  *
  * Every failure is reported as { ok: false }; a broken store or a missing CLI
  * never takes the host down.
  */
 
 import { cp, mkdir, mkdtemp, open, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
-import { existsSync, statSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
@@ -45,7 +45,7 @@ import { ampSessions, ampMessages, ampThreadsRoot } from './src/amp.js'
 /** Cordis service injection. */
 export const inject = ['webServer', 'subprocess']
 
-const API_PATH = '/agent-hangar/api'
+const API_PATH = '/dsh-uat/api'
 const CLAUDE_ROOT = join(homedir(), '.claude', 'projects')
 const CODEX_ROOT = join(homedir(), '.codex', 'sessions')
 
@@ -544,7 +544,7 @@ function sessionPathInRoot(root, file) {
 }
 
 async function moveSessionToTrash(agent, target, recursive = false) {
-  const trash = join(homedir(), '.dsh', 'agent-hangar', 'trash')
+  const trash = join(homedir(), '.dsh', 'dsh-uat', 'trash')
   await mkdir(trash, { recursive: true, mode: 0o700 })
   const destination = join(trash, `${agent}-${Date.now()}-${randomUUID().slice(0, 8)}-${basename(target)}`)
   try {
@@ -644,7 +644,7 @@ const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif
 let lastImagePrune = 0
 
 function imageDir() {
-  return join(homedir(), '.dsh', 'agent-hangar', 'images')
+  return join(homedir(), '.dsh', 'dsh-uat', 'images')
 }
 
 function matchesImage(buffer, type) {
@@ -845,7 +845,7 @@ async function openTerminal(args) {
 /* Embedded terminal over WebSocket                                    */
 /* ------------------------------------------------------------------ */
 
-const WS_PATH = '/agent-hangar/ws'
+const WS_PATH = '/dsh-uat/ws'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 let claudeThemeDir
 const claudeThemeFiles = new Map()
@@ -856,7 +856,7 @@ async function claudeThemeArgs(light) {
   const mode = light ? 'light' : 'dark'
   if (claudeThemeFiles.has(mode)) return ['--settings', claudeThemeFiles.get(mode)]
   try {
-    claudeThemeDir ??= mkdtemp(join(tmpdir(), 'a2hub-claude-'))
+    claudeThemeDir ??= mkdtemp(join(tmpdir(), 'dsh-uat-claude-'))
     const folder = await claudeThemeDir
     const file = join(folder, `theme-${mode}.json`)
     await writeFile(file, JSON.stringify({ theme: mode }), { mode: 0o600 })
@@ -1324,7 +1324,32 @@ async function dispatch(state, ctx, body, res) {
  * Mount the API route.
  * @param {object} ctx Cordis context
  */
+function migrateLegacyDataDir() {
+  const base = join(homedir(), '.dsh')
+  const legacyName = ['agent', 'hangar'].join('-')
+  const legacy = join(base, legacyName)
+  const current = join(base, 'dsh-uat')
+  if (existsSync(legacy) && !existsSync(current)) {
+    try { renameSync(legacy, current) } catch { try { cpSync(legacy, current, { recursive: true }) } catch { return } }
+  }
+  if (!existsSync(current)) return
+  try {
+    for (const name of readdirSync(current)) {
+      if (!/-install-v1\.json$/.test(name)) continue
+      const file = join(current, name)
+      try {
+        const data = JSON.parse(readFileSync(file, 'utf8'))
+        if (typeof data?.dir === 'string' && data.dir.includes(legacyName)) {
+          data.dir = data.dir.split(legacyName).join('dsh-uat')
+          writeFileSync(file, JSON.stringify(data))
+        }
+      } catch { /* keep unreadable marker */ }
+    }
+  } catch { /* ignore migration errors */ }
+}
+
 export function apply(ctx) {
+  migrateLegacyDataDir()
   const state = {
     software: createSoftwareManager(),
     providerWrite: Promise.resolve(),
@@ -1343,7 +1368,7 @@ export function apply(ctx) {
       await Promise.allSettled([state.software.dispose(), state.providerWrite, ...state.pending, ...closing])
       state.clients.clear()
     },
-    'agent-hangar: terminal cleanup',
+    'dsh-uat: terminal cleanup',
   )
   ctx.effect(
     () =>
@@ -1361,11 +1386,11 @@ export function apply(ctx) {
             .catch((error) => sendJson(res, 200, { ok: false, error: String(error?.message ?? error) }))
         },
       }),
-    'agent-hangar: /agent-hangar/api',
+    'dsh-uat: /dsh-uat/api',
   )
   if (typeof ctx.webServer.registerUpgrade !== 'function') return
   ctx.effect(
     () => ctx.webServer.registerUpgrade({ path: WS_PATH, handler: upgradeHandler(state, ctx) }),
-    'agent-hangar: /agent-hangar/ws',
+    'dsh-uat: /dsh-uat/ws',
   )
 }

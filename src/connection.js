@@ -1,5 +1,5 @@
 export async function api(method, args = {}, options = {}) {
-  const response = await fetch('/agent-hangar/api', {
+  const response = await fetch('/dsh-uat/api', {
     method: 'POST', credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method, args }), ...options,
@@ -88,7 +88,7 @@ export function connect(spec, output, status) {
   }
   function subscribe() {
     try {
-      const url = new URL('/agent-hangar/ws', location.href)
+      const url = new URL('/dsh-uat/ws', location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       const ws = socket = new WebSocket(url)
       ws.onopen = () => {

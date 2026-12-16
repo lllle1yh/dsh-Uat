@@ -34,7 +34,7 @@ export function sessionProject(ctx, sessionId) {
 export function nativeProjects(workspace, labels) {
   const { ctx } = workspace
   return {
-    id: 'agent-hangar.projects', target: 'workspace', order: 90,
+    id: 'dsh-uat.projects', target: 'workspace', order: 90,
     observe: ({ workspaceId }) => [ctx.workspaces.list, ctx.remoteAccess.source('workspace', workspaceId, 'session/create'), workspace],
     resolve({ workspaceId, path }) {
       const cwd = directory(ctx, workspaceId)
@@ -55,7 +55,7 @@ export function nativeProjects(workspace, labels) {
           action()
         }
         return {
-          id: agent, label: labels[agent], icon: { key: 'agent-hangar.' + agent },
+          id: agent, label: labels[agent], icon: { key: 'dsh-uat.' + agent },
           children: [
             { id: 'new', label: '新建会话', disabled: !available,
               run: run(() => workspace.startInProject(agent, cwd)) },

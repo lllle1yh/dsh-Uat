@@ -61,7 +61,7 @@ const idPattern = /^[a-z0-9][a-z0-9-]{0,31}$/
 const maxCustom = 30
 
 function storePath() {
-  return join(homedir(), '.dsh', 'agent-hangar', 'agents-v1.json')
+  return join(homedir(), '.dsh', 'dsh-uat', 'agents-v1.json')
 }
 
 function validCommand(command) {
@@ -97,7 +97,7 @@ function visible(row) {
   }
 }
 
-/** Custom agents stored on the host under `~/.dsh/agent-hangar/agents-v1.json`. */
+/** Custom agents stored on the host under `~/.dsh/dsh-uat/agents-v1.json`. */
 export async function customAgents(strict = false) {
   try {
     const raw = JSON.parse(await readFile(storePath(), 'utf8'))
@@ -148,7 +148,7 @@ export async function saveCustomAgent(input) {
   if (!existing && rows.length >= maxCustom) throw new Error('自定义智能体最多 ' + maxCustom + ' 个')
   if (rows.some((row) => row !== existing && row.label.toLowerCase() === label.toLowerCase())) throw new Error('已有同名自定义智能体')
   const row = { id: existing?.id || 'custom-' + randomBytes(4).toString('hex'), label, command, args, resume, homepage }
-  const folder = join(homedir(), '.dsh', 'agent-hangar')
+  const folder = join(homedir(), '.dsh', 'dsh-uat')
   const temp = join(folder, 'agents-' + randomBytes(4).toString('hex') + '.tmp')
   try {
     await mkdir(folder, { recursive: true, mode: 0o700 })
@@ -167,7 +167,7 @@ export async function deleteCustomAgent(id) {
   const rows = await customAgents(true)
   const next = rows.filter((row) => row.id !== id)
   if (next.length === rows.length) throw new Error('自定义智能体已移除')
-  const folder = join(homedir(), '.dsh', 'agent-hangar')
+  const folder = join(homedir(), '.dsh', 'dsh-uat')
   const temp = join(folder, 'agents-' + randomBytes(4).toString('hex') + '.tmp')
   try {
     await mkdir(folder, { recursive: true, mode: 0o700 })

@@ -73,16 +73,16 @@ export function launchOptions(row) {
         provider.experimental_bearer_token || !present(config.model) || !/^[a-zA-Z0-9._:/-]+$/.test(config.model)) return null
     // Use literal TOML strings without shell metacharacters, including through Windows npm shims.
     const overrides = {
-      model_provider: 'hangar_cc',
+      model_provider: 'dsh_uat',
       model: config.model,
-      'model_providers.hangar_cc.name': 'CC-Switch',
-      'model_providers.hangar_cc.base_url': provider.base_url,
-      'model_providers.hangar_cc.wire_api': 'responses',
-      'model_providers.hangar_cc.env_key': 'HANGAR_CODEX_KEY',
+      'model_providers.dsh_uat.name': 'CC-Switch',
+      'model_providers.dsh_uat.base_url': provider.base_url,
+      'model_providers.dsh_uat.wire_api': 'responses',
+      'model_providers.dsh_uat.env_key': 'DSH_UAT_CODEX_KEY',
     }
     if (efforts.includes(config.model_reasoning_effort)) overrides.model_reasoning_effort = config.model_reasoning_effort
     return {
-      env: { HANGAR_CODEX_KEY: key },
+      env: { DSH_UAT_CODEX_KEY: key },
       args: Object.entries(overrides).flatMap(([name, value]) => ['-c', name + "='" + value + "'"]),
     }
   } catch {

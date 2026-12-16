@@ -193,7 +193,7 @@ export async function startPtyHost({ onRequest, fixtures = {}, port = 0 } = {}) 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const host = await startPtyHost()
-  console.log(`PTY demo: POST ${host.url}/agent-hangar/api`)
+  console.log(`PTY demo: POST ${host.url}/dsh-uat/api`)
   process.once('SIGINT', host.close)
   process.once('SIGTERM', host.close)
 }

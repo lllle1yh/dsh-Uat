@@ -199,7 +199,7 @@ export function Launcher({ workspace, state, open, drawer }) {
         onDragStart(event) {
           drag.current = key
           event.dataTransfer.effectAllowed = 'move'
-          event.dataTransfer.setData('application/x-hangar-project', 'move')
+          event.dataTransfer.setData('application/x-dsh-uat-project', 'move')
           event.dataTransfer.setDragImage(event.currentTarget.parentElement, 12, 16)
         },
         onDragEnd: endDrag,

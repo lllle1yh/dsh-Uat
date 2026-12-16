@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { kimiMessages, kimiSessions, parseKimiWire } from '../src/kimi.js'
 
 test('Kimi Code wire transcripts and session index are parsed', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'a2hub-kimi-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-uat-kimi-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const dir = join(root, 'sessions', 'proj', 'ses_demo')
   await mkdir(join(dir, 'agents', 'main'), { recursive: true })

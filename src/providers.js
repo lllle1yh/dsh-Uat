@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { claudeModels, efforts, launchOptions, listProfiles, profileOptions, validEndpoint } from './cc-switch.js'
 
 const windows = process.platform === 'win32'
-const storage = () => join(homedir(), '.dsh', 'agent-hangar')
+const storage = () => join(homedir(), '.dsh', 'dsh-uat')
 const filename = 'providers-v1.json'
 const supported = agent => ['claude', 'codex', 'opencode', 'pi', 'qwen'].includes(agent)
 
@@ -150,7 +150,7 @@ export async function changeProvider(args, remove = false) {
 
 // Pi reads custom providers from <agentDir>/models.json. Build a small profile
 // directory that links the user's existing settings/sessions and overlays only
-// the Hangar provider, without editing the user's own models.json.
+// the dsh-Uat provider, without editing the user's own models.json.
 async function exists(path) {
   return access(path).then(() => true, () => false)
 }
@@ -183,8 +183,8 @@ async function preparePiProfile(id, model, endpoint, key) {
   }
   const providers = existing.providers && typeof existing.providers === 'object' && !Array.isArray(existing.providers)
     ? { ...existing.providers } : {}
-  providers.hangar = {
-    name: 'Hangar', baseUrl: endpoint, apiKey: key, api: 'openai-completions',
+  providers['dsh-uat'] = {
+    name: 'dsh-Uat', baseUrl: endpoint, apiKey: key, api: 'openai-completions',
     models: [{ id: model, name: model }],
   }
   await mkdir(target, { recursive: true, mode: 0o700 })
@@ -235,18 +235,18 @@ export async function localOptions(agent, id) {
   } else if (agent === 'opencode') {
     const content = {
       provider: {
-        hangar: {
+        'dsh-uat': {
           npm: '@ai-sdk/openai-compatible',
-          name: 'Hangar',
+          name: 'dsh-Uat',
           options: { baseURL: row.endpoint, apiKey: key },
           models: { [row.model]: { name: row.model } },
         },
       },
     }
-    return { env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(content) }, args: ['-m', 'hangar/' + row.model] }
+    return { env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(content) }, args: ['-m', 'dsh-uat/' + row.model] }
   } else if (agent === 'pi') {
     const profileDir = await preparePiProfile(row.id, row.model, row.endpoint, key)
-    return { env: { PI_CODING_AGENT_DIR: profileDir }, args: ['--provider', 'hangar', '--model', row.model] }
+    return { env: { PI_CODING_AGENT_DIR: profileDir }, args: ['--provider', 'dsh-uat', '--model', row.model] }
   } else if (agent === 'qwen') {
     return {
       env: { OPENAI_API_KEY: key, OPENAI_BASE_URL: row.endpoint, OPENAI_MODEL: row.model },
@@ -301,7 +301,7 @@ function modelHttpError(status) {
 
 function codexBaseUrl(args = []) {
   for (const arg of args) {
-    const match = String(arg).match(/^model_providers\.hangar_cc\.base_url='([^']+)'$/)
+    const match = String(arg).match(/^model_providers\.dsh_uat\.base_url='([^']+)'$/)
     if (match) return match[1]
   }
   return ''
@@ -328,7 +328,7 @@ export async function listModels(args = {}, request = fetch) {
         if (!endpoint) endpoint = agent === 'claude' ? (options.env?.ANTHROPIC_BASE_URL || '') : codexBaseUrl(options.args)
         if (!key) key = agent === 'claude'
           ? (options.env?.ANTHROPIC_API_KEY || options.env?.ANTHROPIC_AUTH_TOKEN || '')
-          : (options.env?.HANGAR_CODEX_KEY || '')
+          : (options.env?.DSH_UAT_CODEX_KEY || '')
         if (agent === 'claude' && !args.auth) auth = options.env?.ANTHROPIC_API_KEY ? 'api-key' : 'bearer'
       } catch {
         throw new Error('所选服务商配置不可用，请刷新后重试')

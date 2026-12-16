@@ -18,7 +18,7 @@ test('CLI fixture regressions: Copilot, Amp, Qwen and Pi parsers tolerate real-w
   assert.equal(copilot.cwd, 'C:/demo/copilot')
   assert.equal(JSON.stringify(copilot.messages.map(m => [m.role, m.text])),
     JSON.stringify([['user', 'Inspect the project'], ['assistant', 'Here is the summary.']]))
-  const copilotRoot = await mkdtemp(join(tmpdir(), 'a2hub-copilot-fixture-'))
+  const copilotRoot = await mkdtemp(join(tmpdir(), 'dsh-uat-copilot-fixture-'))
   t.after(() => rm(copilotRoot, { recursive: true, force: true }))
   const copilotDir = join(copilotRoot, 'session-state', 'copilot-fixture-1')
   await mkdir(copilotDir, { recursive: true })
@@ -38,7 +38,7 @@ test('CLI fixture regressions: Copilot, Amp, Qwen and Pi parsers tolerate real-w
     ['user', 'Thanks'], ['assistant', 'Done.'],
   ]))
 
-  const qwenRoot = await mkdtemp(join(tmpdir(), 'a2hub-qwen-fixture-'))
+  const qwenRoot = await mkdtemp(join(tmpdir(), 'dsh-uat-qwen-fixture-'))
   t.after(() => rm(qwenRoot, { recursive: true, force: true }))
   const chats = join(qwenRoot, 'projects', 'demo', 'chats')
   await mkdir(chats, { recursive: true })
@@ -58,7 +58,7 @@ test('CLI fixture regressions: Copilot, Amp, Qwen and Pi parsers tolerate real-w
 })
 
 test('SQLite history degrades safely on unexpected schema', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'a2hub-sqlite-fixture-'))
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-uat-sqlite-fixture-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const dbPath = join(dir, 'opencode.db')
   const db = new DatabaseSync(dbPath)

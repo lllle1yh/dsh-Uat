@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm'
 async function workspace(t, sharedStorage) {
   const bundle = await build({
     absWorkingDir: import.meta.dirname, entryPoints: ['../src/workspace.js'],
-    write: false, bundle: true, format: 'iife', globalName: 'hangar',
+    write: false, bundle: true, format: 'iife', globalName: 'uat',
     plugins: [{ name: 'isolated-views', setup(builder) {
       builder.onLoad({ filter: /[\\/]terminal\.js$/ }, () => ({
         contents: 'export const createTerminal = () => ({ focus() {}, dispose() {} })',
@@ -15,7 +15,7 @@ async function workspace(t, sharedStorage) {
     } }],
   })
   const storage = sharedStorage || new Map()
-  const api = runInNewContext(bundle.outputFiles[0].text + '\nhangar', {
+  const api = runInNewContext(bundle.outputFiles[0].text + '\nuat', {
     crypto: globalThis.crypto, clearTimeout, setTimeout,
     localStorage: { getItem: key => storage.get(key), setItem: (k,v) => storage.set(k,v) },
   })

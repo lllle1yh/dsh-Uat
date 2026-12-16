@@ -20,7 +20,7 @@ dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入�
   - Qwen Code：`~/.qwen/projects/*/chats/*.jsonl`
   - Copilot CLI：`~/.copilot/session-state/*/events.jsonl`
   - Amp：旧版本地缓存 `~/.local/share/amp/threads/*.json`（云端同步版本可能没有本地文件）
-- 已接入历史的智能体都支持在右键菜单删除本机会话（移到 `~/.dsh/agent-hangar/trash`）；SQLite 会话删除前会先备份数据库。启动页「最近会话」支持多选批量归档、置顶、删除。
+- 已接入历史的智能体都支持在右键菜单删除本机会话（移到 `~/.dsh/dsh-uat/trash`）；SQLite 会话删除前会先备份数据库。启动页「最近会话」支持多选批量归档、置顶、删除。
 - 重启 DSH 后自动恢复上次的标签：上次激活的标签会自动重新启动并续聊，其他标签显示为「待恢复」，点击后再启动，避免一次性拉起所有进程。
 - 原项目目录被删除时，打开会话会自动重建空目录再启动，以便按原路径恢复 CLI 会话。
 
@@ -40,8 +40,8 @@ dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入�
 
 ## 数据与存储
 
-- 本机插件数据位于 `~/.dsh/agent-hangar`（服务商配置、自定义智能体、回收站、粘贴图片）。
-- 浏览器 localStorage 前缀 `dsh-agent-hangar:` 保存打开的标签、字体、终端主题、快捷智能体、收藏等。
+- 本机插件数据位于 `~/.dsh/dsh-uat`（服务商配置、自定义智能体、回收站、粘贴图片）；旧版目录首次启动自动迁移。
+- 浏览器 localStorage 前缀 `dsh-uat:` 保存打开的标签、字体、终端主题、快捷智能体、收藏等。
 - 智能体自身负责登录、模型、工具和审批；插件不代理模型请求，也不会把密钥发送到渲染页面。
 
 ## 开发与验证

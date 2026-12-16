@@ -119,7 +119,7 @@ test('invalid launches leave the tab reusable; disposal stops live terminals and
 })
 
 test('session names, user titles and resume IDs come from primary sessions only', async t => {
-  const dir = await mkdtemp(join(os.tmpdir(), 'agent-hangar-sessions-'))
+  const dir = await mkdtemp(join(os.tmpdir(), 'dsh-uat-sessions-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const mock = t.mock.method(os, 'homedir', () => dir)
   syncBuiltinESMExports()
@@ -171,7 +171,7 @@ test('session names, user titles and resume IDs come from primary sessions only'
 })
 
 test('CC Switch selections are scoped to an agent and only affect the next terminal', async t => {
-  const dir = await mkdtemp(join(os.tmpdir(), 'hangar-cc-'))
+  const dir = await mkdtemp(join(os.tmpdir(), 'dsh-uat-cc-'))
   const root = join(dir, '.cc-switch')
   let db
   const mock = t.mock.method(os, 'homedir', () => dir)
@@ -210,9 +210,9 @@ test('CC Switch selections are scoped to an agent and only affect the next termi
   await assert.rejects(call('termStart', { ...spec, profileId: '' }), /标签/)
   await call('termStart', { agent: 'codex', cwd: dir, profileId: second.id, resumeId: 'native-id' })
   const { argv, env } = handles[1].spec
-  assert.equal(env.HANGAR_CODEX_KEY, 'fixture-codex')
+  assert.equal(env.DSH_UAT_CODEX_KEY, 'fixture-codex')
   assert.doesNotMatch(argv.join(' '), /fixture-/)
-  assert.ok(argv.includes('native-id') && argv.includes("model_providers.hangar_cc.env_key='HANGAR_CODEX_KEY'"))
+  assert.ok(argv.includes('native-id') && argv.includes("model_providers.dsh_uat.env_key='DSH_UAT_CODEX_KEY'"))
   db.exec('DELETE FROM providers')
   await assert.rejects(call('termStart', { ...spec, clientId: 'deleted' }), /不可用/)
   await call('termStart', { agent: 'codex', cwd: dir })
@@ -222,7 +222,7 @@ test('CC Switch selections are scoped to an agent and only affect the next termi
 })
 
 test('without CC Switch: save, reopen, edit and remove Windows user-protected profiles', { skip: process.platform !== 'win32' }, async t => {
-  const dir = await mkdtemp(join(os.tmpdir(), 'hangar-providers-'))
+  const dir = await mkdtemp(join(os.tmpdir(), 'dsh-uat-providers-'))
   const mock = t.mock.method(os, 'homedir', () => dir)
   syncBuiltinESMExports()
   t.after(async () => {
@@ -238,7 +238,7 @@ test('without CC Switch: save, reopen, edit and remove Windows user-protected pr
   const config = { name: 'Local', agent: 'codex', endpoint: 'https://example.invalid/v1', model: 'demo-1' }
   await assert.rejects(call('saveProvider', config), /API Key/)
   const entry = await call('saveProvider', { ...config, apiKey: 'fixture-only-key' })
-  const file = join(dir, '.dsh', 'agent-hangar', 'providers-v1.json')
+  const file = join(dir, '.dsh', 'dsh-uat', 'providers-v1.json')
   assert.doesNotMatch(await readFile(file, 'utf8'), /fixture-only-key/)
   assert.doesNotMatch(JSON.stringify(await call('providers')), /fixture-only-key|encrypted|apiKey/)
   await assert.rejects(call('saveProvider', { ...entry, endpoint: 'https://other.invalid' }), /API Key/)
@@ -247,7 +247,7 @@ test('without CC Switch: save, reopen, edit and remove Windows user-protected pr
   const spec = { cwd: dir, agent: 'codex', profileId: entry.id }
   await assert.rejects(call('termStart', { ...spec, agent: 'claude' }), /移除/)
   await call('termStart', spec)
-  assert.equal(handles[0].spec.env.HANGAR_CODEX_KEY, 'fixture-only-key')
+  assert.equal(handles[0].spec.env.DSH_UAT_CODEX_KEY, 'fixture-only-key')
   await call('deleteProvider', entry)
   await assert.rejects(call('termStart', spec), /移除/)
   assert.equal(handles[0].stopped, 0)
@@ -261,7 +261,7 @@ test('real PTY: switch WebSocket to HTTP and reattach, preserving output, size a
   const host = await startPtyHost()
   t.after(() => host.close())
   const call = async (method, args) => {
-    const res = await fetch(host.url + '/agent-hangar/api', {
+    const res = await fetch(host.url + '/dsh-uat/api', {
       method: 'POST', body: JSON.stringify({ method, args }),
       headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(5000),
     })
@@ -273,7 +273,7 @@ test('real PTY: switch WebSocket to HTTP and reattach, preserving output, size a
   assert.equal(attach, true)
   let offset = 0
   const connect = async () => {
-    const socket = new WebSocket(host.url.replace('http:', 'ws:') + '/agent-hangar/ws')
+    const socket = new WebSocket(host.url.replace('http:', 'ws:') + '/dsh-uat/ws')
     const events = new EventEmitter()
     const send = msg => socket.send(JSON.stringify(msg))
     let output = ''
@@ -330,7 +330,7 @@ test('real PTY: switch WebSocket to HTTP and reattach, preserving output, size a
 })
 
 test('custom agents are detected, launched with tokens and removed; built-in catalog includes popular agents', async t => {
-  const dir = await mkdtemp(join(os.tmpdir(), 'hangar-agents-'))
+  const dir = await mkdtemp(join(os.tmpdir(), 'dsh-uat-agents-'))
   const mock = t.mock.method(os, 'homedir', () => dir)
   syncBuiltinESMExports()
   t.after(async () => {
@@ -368,7 +368,7 @@ test('custom agents are detected, launched with tokens and removed; built-in cat
   assert.equal(changed.label,'Edited')
   await assert.rejects(call('saveAgent',{label:'Bad input', command:'node',args:'--arg &'}), /参数/)
   await call('deleteAgent', { id: saved.id })
-  const store = join(dir,'.dsh','agent-hangar','agents-v1.json')
+  const store = join(dir,'.dsh','dsh-uat','agents-v1.json')
   await writeFile(store,'not-json')
   await assert.rejects(call('saveAgent',{label:'Another', command:'node'}), /保留原文件/)
   assert.equal(await readFile(store,'utf8'),'not-json')
@@ -377,7 +377,7 @@ test('custom agents are detected, launched with tokens and removed; built-in cat
 })
 
 test('OpenCode sessions and transcripts are read from its SQLite database', async t => {
-  const dir = await mkdtemp(join(os.tmpdir(), 'hangar-opencode-'))
+  const dir = await mkdtemp(join(os.tmpdir(), 'dsh-uat-opencode-'))
   const mock = t.mock.method(os, 'homedir', () => dir)
   syncBuiltinESMExports()
   const folder = join(dir, '.local', 'share', 'opencode')

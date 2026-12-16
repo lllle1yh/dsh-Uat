@@ -16,7 +16,7 @@ import sessionStyles from './session-menu.css'
 import { sessionTrigger } from './session-menu.jsx'
 import { TerminalThemePicker } from './terminal-theme-picker.jsx'
 
-const PANEL_ID = 'agent-hangar'
+const PANEL_ID = 'dsh-uat'
 const statuses = { starting: '启动中', running: '运行中', reconnecting: '重连中', exited: '已退出', error: '连接失败', attached: '已停靠', hidden: '已收起', existing: '独立窗口', independent: '已分离', choices: '选择窗口', closing: '正在关闭', suspended: '待恢复' }
 
 function nativeViewButtons() {
@@ -323,7 +323,7 @@ function Panel({ workspace, manager = false }) {
   }, [state.active, drawer, workspace])
   const open = (...args) => { setDrawer(false); workspace.open(...args) }
   const listVisible = !active || drawer
-  return <div ref={rootRef} className="ah-root" data-agent-hangar-view="">
+  return <div ref={rootRef} className="ah-root" data-dsh-uat-view="">
     <div className="ah-body">
       {active ? <Console workspace={workspace} tab={active} drawer={drawer} onToggleDrawer={() => setDrawer(!drawer)}/> : null}
       {active && drawer && <button className="ah-veil" aria-label="收起导航" onClick={() => setDrawer(false)}/>}
@@ -368,13 +368,13 @@ export default {
       style.textContent = '@scope (.ah-host) {\n' + xtermCss + '\n}\n' + [styles, providerStyles, appStyles, sessionStyles].join('\n')
       document.head.appendChild(style)
       const entries = [
-        [{ name: 'shell.overlay', id: 'agent-hangar.sessions' }, () => <>
+        [{ name: 'shell.overlay', id: 'dsh-uat.sessions' }, () => <>
           <UnifiedTabsPortal workspace={workspace}/><ChatTerminalPortal workspace={workspace}/>
           <NativeSessions workspace={workspace}/><ProviderDialog workspace={workspace}/>
           <AppCenter workspace={workspace}/>
         </>],
         ...Object.keys(labels).map(agent => [
-          { name: 'contextMenu.icon', key: 'agent-hangar.' + agent }, () => <Brand agent={agent} size={16}/>,
+          { name: 'contextMenu.icon', key: 'dsh-uat.' + agent }, () => <Brand agent={agent} size={16}/>,
         ]),
         [{ name: 'sidebar.workspaces.session.row.action', id: PANEL_ID, order: 90 },
           props => <SessionAction workspace={workspace} {...props}/>],
@@ -391,6 +391,6 @@ export default {
         workspace.dispose()
         style.remove()
       }
-    }, 'agent-hangar: workspace')
+    }, 'dsh-uat: workspace')
   },
 }

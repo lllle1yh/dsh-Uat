@@ -135,7 +135,7 @@ export async function deleteSqliteSession(path, sessionId, agent = 'opencode') {
   } finally {
     try { db?.close() } catch { /* already closed */ }
   }
-  const trash = join(homedir(), '.dsh', 'agent-hangar', 'trash')
+  const trash = join(homedir(), '.dsh', 'dsh-uat', 'trash')
   await mkdir(trash, { recursive: true, mode: 0o700 })
   const backup = join(trash, `${agent}-${Date.now()}-${randomUUID().slice(0, 8)}-db.sqlite`)
   try {

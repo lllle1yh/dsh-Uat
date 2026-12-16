@@ -86,6 +86,6 @@ window.__ModuleLoader__ = {
       throw new Error('Unknown dependency: ' + name)
     })
     plugin.apply(ctx)
-    ctx.layout.selectPanel('agent-hangar')
+    ctx.layout.selectPanel('dsh-uat')
   },
 }

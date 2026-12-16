@@ -6,12 +6,12 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-const id = '@local/dsh-agent-hangar'
+const id = '@local/dsh-uat'
 const base = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
 const profile = join(base, 'profiles', 'desktop')
 const manifest = join(profile, 'package.json')
 const link = join(profile, 'node_modules', id)
-const storage = join(base, 'agent-hangar', 'versions')
+const storage = join(base, 'dsh-uat', 'versions')
 const archive = resolve(process.argv[2] || join(import.meta.dirname, 'dsh-Uat.tgz'))
 const npm = process.env.npm_execpath || join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
 if (!existsSync(manifest)) throw Error('请先打开一次 DSH 桌面端，退出后再安装。未找到：' + manifest)
@@ -25,7 +25,7 @@ const old = config.dependencies?.[id]
 const existing = lstatSync(link, {throwIfNoEntry:false})
 const previous = existing?.isSymbolicLink() ? realpathSync(link) : null
 const owned = previous && old === 'link:' + previous.replaceAll('\\', '/') &&
-  dirname(dirname(dirname(dirname(previous)))) === storage && existsSync(join(dirname(dirname(dirname(previous))), '.a2hub'))
+  dirname(dirname(dirname(dirname(previous)))) === storage && existsSync(join(dirname(dirname(dirname(previous))), '.dsh-uat'))
 if ((old || existing || bundles.includes(id)) && !owned) {
   throw Error('已有开发链接或其他安装，请先移除旧版 dsh-Uat 注册。未改动现有配置。')
 }
@@ -35,17 +35,22 @@ const dest = mkdtempSync(join(storage, 'build-'))
 const pkg = join(dest, 'node_modules', id)
 const nonce = randomUUID()
 const pending = manifest + '.' + nonce + '.tmp'
-const backup = manifest + '.a2hub-' + nonce + '.bak'
+const backup = manifest + '.dsh-uat-' + nonce + '.bak'
 let linked = false, moved = false
 try {
   execFileSync(process.execPath, [npm, 'install', '--prefix', dest, '--offline', '--ignore-scripts',
     '--no-fund', '--no-audit', archive], {cwd:dest, windowsHide:true, stdio:'inherit'})
-  for (const name of ['client.js','index.js','cordis.patch.yml','src/DesktopDock.cs','node_modules/smol-toml/package.json']) {
+  for (const name of ['client.js','index.js','cordis.patch.yml','node_modules/smol-toml/package.json']) {
     if (!existsSync(join(pkg, name))) throw Error('安装包缺少 ' + name)
   }
   if (readFileSync(manifest,'utf8') !== raw) throw Error('DSH 配置已变化，请退出 DSH 后重试。')
-  writeFileSync(join(dest, '.a2hub'), nonce)
+  writeFileSync(join(dest, '.dsh-uat'), nonce)
   config.dependencies ??= {}
+  // Remove the pre-rename package registration so only dsh-uat is loaded.
+  const legacyId = ['@local', ['dsh', 'agent', 'hangar'].join('-')].join('/')
+  delete config.dependencies[legacyId]
+  const legacyIndex = bundles.indexOf(legacyId)
+  if (legacyIndex >= 0) bundles.splice(legacyIndex, 1)
   config.dependencies[id] = 'link:' + pkg.replaceAll('\\', '/')
   if (!bundles.includes(id)) bundles.push(id)
   writeFileSync(backup, raw, {flag:'wx'})

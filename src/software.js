@@ -167,7 +167,7 @@ export function createSoftwareManager({
     if (custom && !before.canChooseLocation) throw new Error('当前安装渠道不支持选择目录')
     task.message = update ? '正在更新 ' + app.name : '正在安装 ' + app.name
     const npm = before.source === 'npm'
-    const prefix = npm ? host[app.id]?.prefix || custom || join(homedir(), '.dsh', 'agent-hangar', 'tools', app.id) : ''
+    const prefix = npm ? host[app.id]?.prefix || custom || join(homedir(), '.dsh', 'dsh-uat', 'tools', app.id) : ''
     const command = npm ? host.npm[0] : host.winget
     const args = npm
       ? [host.npm[1], 'install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', '--fetch-retries=1', '--fetch-timeout=60000', app.npm + '@latest']

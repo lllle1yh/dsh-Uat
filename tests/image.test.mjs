@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 
 test('pasted images are validated and stored in the plugin data folder', async t => {
-  const dir = await mkdtemp(join(os.tmpdir(), 'a2hub-image-'))
+  const dir = await mkdtemp(join(os.tmpdir(), 'dsh-uat-image-'))
   const mock = t.mock.method(os, 'homedir', () => dir)
   syncBuiltinESMExports()
   let cleanup = []
@@ -42,7 +42,7 @@ test('pasted images are validated and stored in the plugin data folder', async t
   }
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
   const saved = await call('saveImage', { data: 'data:image/png;base64,' + png })
-  assert.ok(saved.path.startsWith(join(dir, '.dsh', 'agent-hangar', 'images')))
+  assert.ok(saved.path.startsWith(join(dir, '.dsh', 'dsh-uat', 'images')))
   assert.match(saved.path, /paste-.+\.png$/)
   const bytes = await readFile(saved.path)
   assert.equal(bytes.subarray(1, 4).toString('ascii'), 'PNG')

@@ -18,7 +18,7 @@ export const software = [
 ]
 
 const system = (...parts) => join(process.env.SystemRoot || 'C:\\Windows', 'System32', ...parts)
-const local = () => join(homedir(), '.dsh', 'agent-hangar')
+const local = () => join(homedir(), '.dsh', 'dsh-uat')
 const marker = id => join(local(), id + '-install-v1.json')
 const paths = () => (process.env.PATH || '').split(delimiter).map(d => d.replace(/^"|"$/g, '')).filter(isAbsolute)
 function file(path) {
@@ -113,7 +113,7 @@ function readRegistryPathDirs() {
 }
 
 export function refreshSearchDirs() {
-  if (process.platform !== 'win32') return
+  if (process.platform !== 'win32' || process.env.DSH_UAT_DISABLE_REGISTRY_PATH === '1') return
   const now = Date.now()
   if (now - registryCheckedAt < 2000) return
   registryCheckedAt = now

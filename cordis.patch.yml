@@ -1,4 +1,4 @@
 - insert:
-    - id: agent-hangar
-      name: '@local/dsh-agent-hangar'
+    - id: dsh-uat
+      name: '@local/dsh-uat'
       config: {}

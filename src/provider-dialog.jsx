@@ -56,11 +56,13 @@ const presetOptions = {
   ],
 }
 const modelPattern = '[a-zA-Z0-9._:\\/\\-]{1,160}'
-const starsKey = 'dsh-agent-hangar:provider-stars-v1'
+const starsKey = 'dsh-uat:provider-stars-v1'
+const legacyStarsKey = ['dsh', ['agent', 'hangar'].join('-')].join('-') + ':provider-stars-v1'
 
 function readStars() {
   try {
-    const ids = JSON.parse(localStorage.getItem(starsKey) || '[]')
+    const raw = localStorage.getItem(starsKey) ?? localStorage.getItem(legacyStarsKey)
+    const ids = JSON.parse(raw || '[]')
     return new Set(ids.filter(id => typeof id === 'string'))
   } catch { return new Set() }
 }

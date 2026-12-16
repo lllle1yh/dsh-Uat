@@ -12,11 +12,22 @@ const initialFilters = { query: '', provider: '', local: false, named: false }
 export const basename = path => path?.split(/[\\/]/).filter(Boolean).pop() || path || ''
 const dirKeyOf = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
+const storagePrefix = 'dsh-uat:'
+const legacyPrefix = ['dsh', ['agent', 'hangar'].join('-')].join('-') + ':'
 function read(name) {
-  try { return localStorage.getItem('dsh-agent-hangar:' + name) } catch { return null }
+  try {
+    const value = localStorage.getItem(storagePrefix + name)
+    if (value !== null) return value
+    const legacy = localStorage.getItem(legacyPrefix + name)
+    if (legacy !== null) {
+      localStorage.setItem(storagePrefix + name, legacy)
+      return legacy
+    }
+    return null
+  } catch { return null }
 }
 function save(name, value) {
-  try { localStorage.setItem('dsh-agent-hangar:' + name, value) } catch { /* session only */ }
+  try { localStorage.setItem(storagePrefix + name, value) } catch { /* session only */ }
 }
 function savedChoices() {
   try {

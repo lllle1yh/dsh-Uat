@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, stat } from 'node:fs/
 import { DatabaseSync } from 'node:sqlite'
 
 test('deleteSession moves a local session file to the plugin trash and rejects other paths', async t => {
-  const dir = await mkdtemp(join(os.tmpdir(), 'a2hub-delete-'))
+  const dir = await mkdtemp(join(os.tmpdir(), 'dsh-uat-delete-'))
   const mock = t.mock.method(os, 'homedir', () => dir)
   syncBuiltinESMExports()
   let cleanup = []
@@ -51,7 +51,7 @@ test('deleteSession moves a local session file to the plugin trash and rejects o
   const result = await call('deleteSession', { agent: 'claude', path: file })
   assert.equal(result.deleted, true)
   await assert.rejects(stat(file))
-  const trash = join(dir, '.dsh', 'agent-hangar', 'trash')
+  const trash = join(dir, '.dsh', 'dsh-uat', 'trash')
   const names = (await import('node:fs/promises')).readdir(trash)
   const entries = await names
   assert.equal(entries.length, 1)

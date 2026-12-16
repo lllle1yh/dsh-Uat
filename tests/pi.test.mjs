@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { parsePiSession, piMessages, piSessions } from '../src/pi.js'
 
 test('Pi sessions are parsed from jsonl trees and listed newest first', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'a2hub-pi-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-uat-pi-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const folder = join(root, '--demo-project--')
   await mkdir(folder, { recursive: true })

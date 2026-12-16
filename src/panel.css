@@ -185,8 +185,8 @@
 .ah-image-notice[data-error=true] { color:var(--red) }
 
 /* Conversation view integration: the terminal tab owns the full DSH conversation area. */
-[data-conversation-content]:has([data-agent-hangar-view]) [data-conversation-region="composer"] { display:none !important }
-[data-conversation-content]:has([data-agent-hangar-view]) [data-conversation-scroll] { overflow:hidden }
+[data-conversation-content]:has([data-dsh-uat-view]) [data-conversation-region="composer"] { display:none !important }
+[data-conversation-content]:has([data-dsh-uat-view]) [data-conversation-scroll] { overflow:hidden }
 .ah-chat-terminal { position:absolute; inset:0; z-index:8; display:flex; min-width:0; min-height:0; background:var(--bg); }
 .ah-chat-terminal > .ah-root { flex:1 1 auto; }
 [data-conversation-content]:has(> .ah-chat-terminal) { position:relative; }

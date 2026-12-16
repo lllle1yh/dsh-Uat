@@ -19,7 +19,7 @@ dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入 D
 ## 功能
 
 - 在一个 DSH 窗口内切换 Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code 等本地 CLI 终端。
-- 支持读取本机历史会话，并在原始项目目录续聊或分叉；支持置顶、重命名、归档、删除（移到 `~/.dsh/agent-hangar/trash`）以及多选批量操作。
+- 支持读取本机历史会话，并在原始项目目录续聊或分叉；支持置顶、重命名、归档、删除（移到 `~/.dsh/dsh-uat/trash`）以及多选批量操作。
 - 重启 DSH 后自动恢复上次打开的终端标签，并用会话 ID 继续原对话；新启动会话也会自动记录会话 ID。
 - 终端支持主题跟随 DSH 明暗或自定义 ANSI 配色、字号调整、`Ctrl+V` 粘贴图片并插入路径。
 - 「智能体」管理页自动检测本机已安装的 CLI（扫描 `PATH` 与插件托管目录），支持 npm / WinGet 安装更新、自定义命令以及按智能体筛选历史会话。
@@ -49,7 +49,7 @@ dsh plugin --profile web add github:lllle1yh/dsh-Uat
 dsh plugin --profile web update github:lllle1yh/dsh-Uat
 
 # 卸载插件
-dsh plugin --profile web remove @local/dsh-agent-hangar
+dsh plugin --profile web remove @local/dsh-uat
 ```
 
 ### 离线安装包
@@ -98,7 +98,7 @@ npm run build
 - `npm run verify:package`：构建客户端、生成离线包（`output/packages/dsh-Uat-Windows.zip`）并在临时 DSH 配置中验证安装、重复注册和命令发现。
 - `npm run build`：生成 DSH 加载的 `client.js`（该文件不入库）。
 - `node build.mjs --preview` 后运行 `node tests/preview.mjs --isolated`：隔离预览，不覆盖正在加载的客户端。
-- 内部包名保持 `@local/dsh-agent-hangar`，以兼容已有配置。
+- 内部包名已统一为 `@local/dsh-uat`（DSH 插件 ID `dsh-uat`、API 路径 `/dsh-uat/*`、数据目录 `~/.dsh/dsh-uat`）；旧版 `@local/dsh-agent-hangar` 的本地数据目录和 localStorage 记录会在首次启动时自动迁移。
 
 部分测试与预览依赖 `node-pty`；若本机没有可从 DSH 获取的该模块，可在开发目录执行 `npm install --no-save --package-lock=false node-pty@1.2.0-beta.15`。源码 ZIP 不含 `client.js`，直接安装请使用上方脚本或离线包。
 

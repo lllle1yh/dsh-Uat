@@ -7,7 +7,7 @@ import { copilotMessages, copilotSessions, parseCopilotEvents } from '../src/cop
 import { ampMessages, ampSessions, parseAmpThread } from '../src/amp.js'
 
 test('Copilot CLI events.jsonl transcripts and workspace metadata are parsed', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'a2hub-copilot-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-uat-copilot-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const dir = join(root, 'session-state', '11111111-1111-4111-8111-111111111111')
   await mkdir(dir, { recursive: true })
@@ -36,7 +36,7 @@ test('Copilot CLI events.jsonl transcripts and workspace metadata are parsed', a
 })
 
 test('Amp local thread JSON cache is parsed and listed', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'a2hub-amp-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-uat-amp-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const file = join(root, 'T-f9941a55-3765-421e-972f-05dc1138c3a3.json')
   await writeFile(file, JSON.stringify({

@@ -8,7 +8,7 @@ import { zcodeMessages, zcodeSessions } from '../src/zcode.js'
 import { parseQwenTranscript, qwenMessages, qwenSessions } from '../src/qwen.js'
 
 test('ZCode sessions and messages are read from the SQLite database', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'a2hub-zcode-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-uat-zcode-'))
   const dbPath = join(root, 'db.sqlite')
   const old = process.env.ZCODE_SESSION_DB_PATH
   process.env.ZCODE_SESSION_DB_PATH = dbPath
@@ -36,7 +36,7 @@ test('ZCode sessions and messages are read from the SQLite database', async t =>
 })
 
 test('Qwen Code transcripts and session listing are parsed', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'a2hub-qwen-'))
+  const root = await mkdtemp(join(tmpdir(), 'dsh-uat-qwen-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const chats = join(root, 'projects', 'c--demo-project', 'chats')
   await mkdir(chats, { recursive: true })

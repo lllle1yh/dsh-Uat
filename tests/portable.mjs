@@ -21,7 +21,7 @@ assert.ok(existsSync(archive))
 copyFileSync(archive,join(dest,'dsh-Uat.tgz'))
 copyFileSync(join(cwd,'scripts','install.mjs'),join(dest,'install.mjs'))
 copyFileSync(join(cwd,'README.md'),join(dest,'README.md'))
-const temp = mkdtempSync(join(tmpdir(),'a2hub-clean-'))
+const temp = mkdtempSync(join(tmpdir(),'dsh-uat-clean-'))
 try {
   const base = join(temp,'新用户 sandbox')
   mkdirSync(base)
@@ -45,7 +45,7 @@ try {
   assert.throws(install)
   assert.equal(JSON.parse(readFileSync(file,'utf8')).dependencies[pkg.name], 'link:developer')
   const isolated = { USERPROFILE:base, HOME:base, APPDATA:join(base,'roaming'), LOCALAPPDATA:join(base,'local'),
-    PATH:join(base,'empty'), SystemRoot:process.env.SystemRoot, TEMP:temp, TMP:temp }
+    PATH:join(base,'empty'), SystemRoot:process.env.SystemRoot, TEMP:temp, TMP:temp, DSH_UAT_DISABLE_REGISTRY_PATH:'1' }
   execFileSync(process.execPath, ['--input-type=module','-e',String.raw`
     import assert from 'node:assert/strict'
     import { createRequire } from 'node:module'
@@ -58,7 +58,7 @@ try {
     import { EventEmitter } from 'node:events'
     assert.equal(homedir(),process.cwd())
     const req=createRequire(join(process.cwd(),'probe.cjs'))
-    const root=dirname(req.resolve('@local/dsh-agent-hangar'))
+    const root=dirname(req.resolve('@local/dsh-uat'))
     for(const file of ['client.js','icon.svg','cordis.patch.yml','locale/zh.json'])
       assert.ok(existsSync(join(root,file)),file)
     const {apply}=await import(pathToFileURL(join(root,'index.js')))
