@@ -2,10 +2,6 @@
   <img src="icon.svg" alt="dsh-Uat" width="84">
   <p><b>一个项目，多个智能体，一处继续工作。</b></p>
   <p>Unified Agent Terminal for DeepSeek Harness</p>
-  <a href="./cordis.patch.yml"><img src="https://img.shields.io/badge/DSH-Plugin-111827?style=flat-square" alt="DSH Plugin"></a>
-  <a href="./docs/DETAIL.md"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square" alt="Windows x64"></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/Node.js-24-397546?style=flat-square" alt="Node.js 24"></a>
-  <a href="./src/client.src.js"><img src="https://img.shields.io/badge/React-19-20232a?style=flat-square" alt="React 19"></a>
 </div>
 
 ```text
