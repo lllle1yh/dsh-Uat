@@ -19,7 +19,7 @@ import { sessionTrigger } from './session-menu.jsx'
 import { TerminalThemePicker } from './terminal-theme-picker.jsx'
 
 const PANEL_ID = 'agent-hangar'
-const statuses = { starting: '启动中', running: '运行中', reconnecting: '重连中', exited: '已退出', error: '连接失败', attached: '已停靠', hidden: '已收起', existing: '独立窗口', independent: '已分离', choices: '选择窗口', closing: '正在关闭' }
+const statuses = { starting: '启动中', running: '运行中', reconnecting: '重连中', exited: '已退出', error: '连接失败', attached: '已停靠', hidden: '已收起', existing: '独立窗口', independent: '已分离', choices: '选择窗口', closing: '正在关闭', suspended: '待恢复' }
 
 function nativeViewButtons() {
   const lists = [...document.querySelectorAll('[data-conversation-tabs]')]
@@ -263,8 +263,20 @@ function UnifiedTabsPortal({ workspace }) {
 function Console({ workspace, tab, drawer = false, onToggleDrawer }) {
   const host = useRef(null)
   const terminal = workspace.terminal(tab.id)
-  useLayoutEffect(() => terminal.attach(host.current), [terminal])
-  useEffect(() => { if (!drawer) terminal.focus() }, [drawer, terminal])
+  useLayoutEffect(() => terminal ? terminal.attach(host.current) : undefined, [terminal])
+  useEffect(() => { if (!drawer) terminal?.focus() }, [drawer, terminal])
+  if (!terminal) return <div className="ah-live ah-dormant">
+    <div className="ah-dormant-card">
+      <Brand agent={tab.agent} size={34}/>
+      <strong className="ah-cut">{tab.title}</strong>
+      <span className="ah-cut" title={tab.cwd}>{tab.cwd}</span>
+      <button type="button" className="ah-command" onClick={() => { workspace.activateTab(tab.id) }}>
+        <RotateCcw size={14}/>恢复会话
+      </button>
+      <small>重启后为节省资源暂未启动，点击恢复并续聊原会话。</small>
+    </div>
+    <div className="ah-status"><i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span><span className="ah-cut" title={tab.cwd}>{tab.cwd}</span></div>
+  </div>
   const stopped = tab.status === 'exited' || tab.status === 'error'
   return <div className="ah-live">
     <div ref={host} className="ah-host" onClick={() => terminal.focus()}/>

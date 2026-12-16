@@ -1,19 +1,10 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowUpCircle, Check, ChevronDown, Download, ExternalLink, FolderOpen, LayoutGrid, PanelsTopLeft, RefreshCw, Settings2, X } from 'lucide-react'
+import { ArrowUpCircle, Check, ChevronDown, Download, ExternalLink, FolderOpen, PanelsTopLeft, RefreshCw, Settings2, X } from 'lucide-react'
 import { AgentCatalog } from './agent-catalog.jsx'
 import { Brand } from './brand.jsx'
 
 const hasUpdate = item => item.installed && item.updateAvailable
 const labels = { running: '进行中', success: '已完成', cancelled: '已取消', error: '执行失败' }
-
-export function AppCenterButton({ apps }) {
-  const { items, job } = useSyncExternalStore(apps.subscribe, apps.snapshot)
-  return <button type="button" className="ah-back ah-app-control" title="应用中心" aria-label="应用中心" onClick={() => apps.show()}>
-    <LayoutGrid size={15}/><span>应用中心</span>
-    {job?.status === 'running' ? <RefreshCw size={12} className="ah-rotating"/> :
-      items.some(hasUpdate) && <i aria-label="有可用更新"/>}
-  </button>
-}
 
 function Mark({ item }) {
   return <Brand size={32} agent={item.id}/>

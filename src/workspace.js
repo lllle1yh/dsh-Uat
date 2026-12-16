@@ -399,25 +399,55 @@ export function createWorkspace(ctx, options = {}) {
   function restoreOpenTabs() {
     const saved = readOpenTabs()
     if (!saved.tabs.length) return
-    const mapping = new Map()
+    const entries = []
     const errors = []
+    let activeId = null
     for (const item of saved.tabs) {
       try {
-        const id = open({ agent: item.agent, cwd: item.cwd, title: item.title, resumeId: item.resumeId }, null, null, true)
-        if (id) { if (item.id) mapping.set(item.id, id) }
-        else errors.push(item.agent + ': open returned empty')
+        if (saved.active !== null && item.id === saved.active) {
+          const existing = item.resumeId && state.tabs.find(tab => tab.agent === item.agent && tab.resumeId === item.resumeId)
+          const id = existing ? existing.id : open({ agent: item.agent, cwd: item.cwd, title: item.title, resumeId: item.resumeId }, null, null, true)
+          if (existing) select(existing.id)
+          if (id) { activeId = id; entries.push({ tabId: id }) }
+          else errors.push(item.agent + ': open returned empty')
+        } else {
+          const duplicate = (item.resumeId && state.tabs.some(tab => tab.agent === item.agent && tab.resumeId === item.resumeId)) ||
+            entries.some(entry => entry.tab && item.resumeId && entry.tab.agent === item.agent && entry.tab.resumeId === item.resumeId)
+          if (duplicate) continue
+          entries.push({ tab: {
+            id: crypto.randomUUID(), agent: item.agent, cwd: item.cwd,
+            title: item.title || basename(item.cwd), resumeId: item.resumeId, status: 'suspended',
+          } })
+        }
       } catch (error) {
         errors.push(item.agent + ': ' + (error?.message || String(error)))
       }
     }
-    if (saved.active === null) {
-      if (state.active) patch({ active: null })
-      saveOpenTabs(state.tabs, null)
-    } else {
-      const activeId = mapping.get(saved.active)
-      if (activeId) select(activeId)
+    const ordered = []
+    for (const entry of entries) {
+      const tab = entry.tab || state.tabs.find(item => item.id === entry.tabId)
+      if (tab && !ordered.includes(tab)) ordered.push(tab)
     }
-    save('open-tabs-restore-v1', JSON.stringify({ at: Date.now(), saved: saved.tabs.length, restored: mapping.size, errors }))
+    const active = saved.active === null ? null : (ordered.some(tab => tab.id === activeId) ? activeId : (ordered[0]?.id ?? null))
+    if (ordered.length) persist(ordered, active, state.previous)
+    if (saved.active === null) {
+      if (state.active !== null) patch({ active: null })
+      saveOpenTabs(state.tabs, null)
+    } else if (active) select(active)
+    save('open-tabs-restore-v1', JSON.stringify({
+      at: Date.now(), saved: saved.tabs.length, restored: active ? 1 : 0,
+      suspended: ordered.filter(tab => tab.status === 'suspended').length, errors,
+    }))
+  }
+  function activateTab(id) {
+    const tab = state.tabs.find(item => item.id === id)
+    if (!tab) return undefined
+    if (tab.desktop || terminals.has(id)) {
+      select(id)
+      showConversationView()
+      return id
+    }
+    return open({ agent: tab.agent, cwd: tab.cwd, title: tab.title, resumeId: tab.resumeId }, id)
   }
   restoreTimer = setTimeout(() => {
     restoreTimer = null
@@ -476,8 +506,7 @@ export function createWorkspace(ctx, options = {}) {
       open({ agent, cwd, title: item?.title, resumeId: item?.id })
     },
     showTab(id) {
-      select(id)
-      showConversationView()
+      activateTab(id)
     },
     showProject(agent, cwd) {
       rememberProject(agent, cwd)
@@ -555,10 +584,10 @@ export function createWorkspace(ctx, options = {}) {
       showConversationView()
     },
     // Clicking an agent session tab shows its terminal under the native 对话 view.
+    activateTab,
     openAgentView(tabId) {
-      if (tabId) select(tabId)
-      showConversationView()
-
+      if (tabId) activateTab(tabId)
+      else showConversationView()
     },
     bindConversation(sessionId, cwd) {
       if (typeof cwd !== 'string' || !cwd.trim()) return

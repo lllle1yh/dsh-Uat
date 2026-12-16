@@ -106,5 +106,5 @@ test('provider model list API accepts OpenAI and Anthropic responses with URL fa
   })
   assert.deepEqual(anthropic.models, ['claude-model'])
   await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: '' }, async () => ({})), /API Key/)
-  await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: 'sample-key' }, async () => ({ status: 401, ok: false })), /鉴权失败/)
+  await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: 'bad-key' }, async () => ({ status: 401, ok: false })), /鉴权失败/)
 })

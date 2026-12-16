@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, rename, unlink, writeFile, access } from 'node:fs/promises'
 import { join, isAbsolute, basename } from 'node:path'
 import { homedir } from 'node:os'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { claudeModels, efforts, launchOptions, listProfiles, profileOptions, validEndpoint } from './cc-switch.js'
 
 const windows = process.platform === 'win32'
@@ -171,6 +171,8 @@ export async function localOptions(agent, id) {
 }
 
 const maxModelBody = 4_000_000
+const modelCache = new Map()
+const modelCacheTtl = 5 * 60_000
 
 function modelUrls(agent, endpoint) {
   const base = endpoint.replace(/\/+$/, '')
@@ -213,6 +215,7 @@ function codexBaseUrl(args = []) {
 }
 
 export async function listModels(args = {}, request = fetch) {
+  const startedAt = Date.now()
   const agent = String(args?.agent || '')
   if (!supported(agent)) throw new Error('仅支持 Claude Code 和 Codex 服务商')
   let endpoint = typeof args.endpoint === 'string' ? args.endpoint.trim() : ''
@@ -242,6 +245,11 @@ export async function listModels(args = {}, request = fetch) {
   if (!validEndpoint(endpoint)) throw new Error('请先填写有效的接口地址')
   if (!key) throw new Error('请先填写 API Key，再获取模型列表')
   if (key.length > 8192 || /\s/.test(key)) throw new Error('请填写不含空格的密钥')
+  const cacheKey = agent + '|' + endpoint + '|' + auth + '|' + createHash('sha256').update(key).digest('hex')
+  const cached = modelCache.get(cacheKey)
+  if (cached && Date.now() - cached.at < modelCacheTtl) {
+    return { models: [...cached.models], latencyMs: cached.latencyMs, cached: true }
+  }
   const headers = { Accept: 'application/json' }
   if (agent === 'claude') {
     headers['anthropic-version'] = '2023-06-01'
@@ -268,7 +276,10 @@ export async function listModels(args = {}, request = fetch) {
     try { payload = JSON.parse(text) } catch { throw new Error('接口返回的不是 JSON，请检查接口地址') }
     const models = modelIds(payload)
     if (!models.length) throw new Error('接口未返回模型列表，请手动填写模型 ID')
-    return { models }
+    const latencyMs = Date.now() - startedAt
+    if (modelCache.size >= 32) modelCache.clear()
+    modelCache.set(cacheKey, { at: Date.now(), models, latencyMs })
+    return { models, latencyMs }
   }
   throw lastError || new Error('无法获取模型列表')
 }

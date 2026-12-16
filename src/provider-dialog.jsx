@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowUpRight, Check, Copy, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from 'lucide-react'
+import { Check, Copy, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
 
 const preset = {
@@ -187,7 +187,8 @@ function Manager({ workspace, agent }) {
       const result = await workspace.providerModels({ agent, id: row.id })
       const models = Array.isArray(result?.models) ? result.models : []
       const preview = models.slice(0, 3).join('、') + (models.length > 3 ? ' 等' : '')
-      setModelNote({ id: row.id, text: '连接成功 · ' + models.length + ' 个模型：' + preview })
+      const latency = Number.isFinite(result?.latencyMs) ? ' · ' + result.latencyMs + ' ms' : ''
+      setModelNote({ id: row.id, text: (result?.cached ? '已从缓存读取' : '连接成功' + latency) + ' · ' + models.length + ' 个模型：' + preview })
     } catch (err) {
       setModelNote({ id: row.id, text: /unknown method/i.test(err?.message || '') ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(err?.message || err), error: true })
     } finally {

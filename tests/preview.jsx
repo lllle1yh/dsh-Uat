@@ -59,19 +59,9 @@ function Frame({ id }) {
     {wide && <DemoWorkspace/>}
     </aside>
     <main style={{display:'flex', flexDirection:'column', minWidth:0, flex:1}}><View {...viewProps}/></main>
-    {query.has('right') && <aside style={{width:310,borderLeft:'1px solid #8883'}}>{React.createElement(slots.get('sidebar.right.pane.tab'))}</aside>}
   </div>
 }
 const ctx = {
-  sidebarRight: {
-    commandTarget: () => ({ sessionId: 'demo-session' }),
-    openTabFromTarget(kind) {
-      if (kind !== 'agent-hangar.canvas') throw Error('Unknown preview tab')
-      query.set('right','')
-      ctx.layout.selectPanel(null)
-    },
-  },
-  sidebarRightTabs: { register() { return () => {} } },
   contextMenus: { register(provider) { menu = provider; return () => { menu = null } } },
   workspaces: { list: { getSnapshot: () => list, subscribe: noop } },
   remoteAccess: { source: () => ({ getSnapshot: () => true, subscribe: noop }) },
