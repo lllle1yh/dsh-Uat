@@ -166,7 +166,7 @@ export function createWorkspace(ctx, options = {}) {
     noticeTimers.set(id, setTimeout(() => {
       noticeTimers.delete(id)
       if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: null } : t) })
-    }, error || restored ? 8000 : 3500))
+    }, restored ? 30000 : error ? 8000 : 3500))
   }
   function markRead(item, tab) {
     const { key } = sessionIdentity(item, tab)
