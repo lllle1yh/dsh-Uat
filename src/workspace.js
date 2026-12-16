@@ -69,7 +69,7 @@ export function createWorkspace(ctx, options = {}) {
   const sessionWatch = new Map()
   let disposed = false
   let restoreTimer = null
-  let conversationSyncTimer = null
+  const conversationSyncTimers = new Set()
   let originals = []
   const dirKey = agent => agent ? 'cwd:' + agent : 'cwd'
   let refreshPending = false
@@ -80,7 +80,7 @@ export function createWorkspace(ctx, options = {}) {
     if (Array.isArray(parsed)) initialQuick = parsed.filter(id => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)).slice(0, 12)
   } catch { /* use defaults */ }
   let state = {
-    tabs: [], active: null, dshView: 'chat', quickAgents: initialQuick, previous: previous(), cwd: read('cwd') || '',
+    tabs: [], active: null, dshView: 'chat', overlayTarget: null, quickAgents: initialQuick, previous: previous(), cwd: read('cwd') || '',
     font: storedFont >= 9 && storedFont <= 22 ? storedFont : 14,
     terminalTheme: normalizeTheme(read('terminal-theme-v1')),
     busy: false, history: [], agents: {}, agentList: [], errors: [], filters: initialFilters,
@@ -94,14 +94,59 @@ export function createWorkspace(ctx, options = {}) {
     state = { ...state, ...data }
     for (const notify of listeners) notify()
   }
+  function currentConversationSurface() {
+    try {
+      const list = [...document.querySelectorAll('[data-conversation-content]')]
+      const el = list.find(item => item.getClientRects().length > 0) || list[0] || null
+      return el ? { el, session: el.getAttribute('data-conversation-session') || '' } : null
+    } catch { return null }
+  }
   // The native 智能体 view is the management page (project/agent launcher).
   function showAgentView() {
-    if (state.dshView !== 'agent') patch({ dshView: 'agent' })
+    patch({ dshView: 'agent', overlayTarget: currentConversationSurface() })
+    const blankSwitched = leaveBlankSession()
     openView()
+    if (blankSwitched) {
+      const retry = () => { if (!disposed) openView() }
+      setTimeout(retry, 80)
+      setTimeout(retry, 380)
+    }
   }
   // Terminal sessions and agent history open under the native 对话 view.
   function focusConversationView() {
     try { return openConversation() !== false } catch { return false }
+  }
+  function previousDshSession() {
+    try {
+      const rows = [...document.querySelectorAll('[data-sidebar-scrollport] [role="treeitem"][data-row-key^="session:"]')]
+      const current = rows.find(row => row.getAttribute('aria-selected') === 'true')
+      const candidate = rows.find(row => row !== current && row.getAttribute('aria-selected') !== 'true' && !row.getAttribute('aria-description'))
+      return candidate?.getAttribute('data-row-key')?.slice('session:'.length) || ''
+    } catch { return '' }
+  }
+  // A new blank DSH session hides the native view tabs. Switch to an existing
+  // conversation so the top view bar and the embedded terminal shell stay intact.
+  function leaveBlankSession() {
+    try {
+      if (document.querySelector('[data-conversation-tabs]')) return false
+      const id = previousDshSession()
+      if (!id) return false
+      const nav = ctx?.uiWorkspace
+      if (typeof nav?.openSession !== 'function') return false
+      nav.openSession(id)
+      return true
+    } catch { return false }
+  }
+  function scheduleConversationRetry() {
+    for (const timer of conversationSyncTimers) clearTimeout(timer)
+    conversationSyncTimers.clear()
+    const retry = () => {
+      if (disposed) return
+      leaveBlankSession()
+      focusConversationView()
+    }
+    conversationSyncTimers.add(setTimeout(retry, 70))
+    conversationSyncTimers.add(setTimeout(retry, 360))
   }
   function showConversationView() {
     if (state.dshView !== 'chat') patch({ dshView: 'chat' })
@@ -114,15 +159,9 @@ export function createWorkspace(ctx, options = {}) {
       if (panel !== null && panel !== undefined) { layout?.selectPanel?.(null); switched = true }
       else if (panel === undefined && typeof layout?.selectPanel === 'function') { layout.selectPanel(null); switched = true }
     } catch { /* layout unavailable */ }
+    const blankSwitched = !switched && leaveBlankSession()
     const focused = focusConversationView()
-    if (conversationSyncTimer) { clearTimeout(conversationSyncTimer); conversationSyncTimer = null }
-    if (switched || !focused) {
-      // The conversation DOM mounts asynchronously after selectPanel(null); retry once.
-      conversationSyncTimer = setTimeout(() => {
-        conversationSyncTimer = null
-        if (!disposed) focusConversationView()
-      }, 60)
-    }
+    if (switched || blankSwitched || !focused) scheduleConversationRetry()
   }
   function saveOpenTabs(tabs, active) {
     const rows = tabs.filter(tab => typeof tab.agent === 'string' && tab.cwd && typeof tab.title === 'string')
@@ -179,6 +218,11 @@ export function createWorkspace(ctx, options = {}) {
       if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: null } : t) })
     }, restored ? 30000 : error ? 8000 : 3500))
   }
+  function markAttention(id) {
+    if (!id || state.active === id) return
+    if (!state.tabs.some(tab => tab.id === id && !tab.attention)) return
+    patch({ tabs: state.tabs.map(tab => tab.id === id ? { ...tab, attention: true } : tab) })
+  }
   function markRead(item, tab) {
     const { key } = sessionIdentity(item, tab)
     if (state.sessionFlags[key]?.unread) changeSession(key, { unread: false })
@@ -186,7 +230,8 @@ export function createWorkspace(ctx, options = {}) {
   function select(id) {
     const tab = state.tabs.find(t => t.id === id)
     if (tab) markRead(tab, true)
-    patch({ active: id, ...(tab && rememberProject(tab.agent, tab.cwd)) })
+    const tabs = tab?.attention ? state.tabs.map(item => item.id === id ? { ...item, attention: false } : item) : state.tabs
+    patch({ active: id, ...(id ? { overlayTarget: currentConversationSurface() } : {}), ...(tabs !== state.tabs ? { tabs } : {}), ...(tab && rememberProject(tab.agent, tab.cwd)) })
     saveOpenTabs(state.tabs, id)
     if (id) terminals.get(id)?.focus()
   }
@@ -269,9 +314,10 @@ export function createWorkspace(ctx, options = {}) {
       saveImage: payload => api('saveImage', payload),
       setShortcuts,
       onInput: () => pokeWatch(id),
+      onBell: () => markAttention(id),
       notice: (text, error) => tabNotice(id, text, error),
     }, (status, message) => {
-      if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message } : t) })
+      if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message, ...(status === 'exited' || status === 'error' ? { attention: state.active !== id ? true : t.attention } : {}) } : t) })
     })
     terminals.set(id, terminal)
     if (replaceId) {
@@ -279,7 +325,7 @@ export function createWorkspace(ctx, options = {}) {
       terminals.delete(replaceId)
     }
     const tabs = replaceId ? state.tabs.map(t => t.id === replaceId ? tab : t) : [...state.tabs, tab]
-    patch(rememberProject(agent, cwd))
+    patch({ ...rememberProject(agent, cwd), overlayTarget: currentConversationSurface() })
     persist(tabs, id, state.previous.filter(t => t !== previousItem && !(resumeId && t.resumeId === resumeId && t.agent === agent)))
     if (!resumeId) {
       const baseline = new Set(state.history.filter(item => item.agent === agent).map(item => item.id))
@@ -461,6 +507,44 @@ export function createWorkspace(ctx, options = {}) {
       if (agent && !state.providerReady && !state.loadingProfiles) void refreshProfiles()
     },
     providerModels(args) { return api('providerModels', args) },
+    searchSessions(query, limit = 40) { return api('searchSessions', { query, limit }) },
+    pluginUpdate(force = false) { return api('pluginUpdate', { force }) },
+    setOverlayTarget(info) { const current = state.overlayTarget; if (!current || !info || current.el !== info.el || current.session !== info.session) patch({ overlayTarget: info }) },
+    async exportSession(item) {
+      let detail
+      try { detail = await api('exportSession', { agent: item.agent, path: item.path || item.id }) }
+      catch (error) { if (!/unknown method/i.test(error?.message || '')) throw error; detail = await api('session', { agent: item.agent, path: item.path || item.id }) }
+      const title = item.title || detail.title || '会话'
+      const lines = [
+        '# ' + title, '',
+        '- 智能体：' + (labels[item.agent] || item.agent),
+        '- 会话 ID：' + (item.id || ''),
+        '- 项目：' + (item.cwd || ''),
+        '- 更新时间：' + (item.updatedAt ? new Date(item.updatedAt).toLocaleString('zh-CN') : ''),
+        '', '---', '',
+      ]
+      for (const message of detail.messages || []) {
+        lines.push(message.role === 'user' ? '## 用户' : '## 助手', '', message.text || '', '')
+      }
+      const content = lines.join('\n')
+      const safeTitle = title.replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80) || 'session'
+      const filename = `${item.agent || 'session'}-${safeTitle}.md`
+      try {
+        const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = filename
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      } catch { /* return content so callers can fall back */ }
+      return { filename, content }
+    },
+    trashList() { return api('trashList') },
+    async trashRestore(name) { const result = await api('trashRestore', { name }); freshUntil = 0; await refresh(true); return result },
+    async trashEmpty() { const result = await api('trashEmpty'); freshUntil = 0; await refresh(true); return result },
     async updateProvider(args, remove = false) {
       if (!state.canSave) throw new Error('本地配置暂不可用，请刷新后再试')
       const item = await api(remove ? 'deleteProvider' : 'saveProvider', args)
@@ -552,7 +636,7 @@ export function createWorkspace(ctx, options = {}) {
       for (const item of items || []) {
         if (!item?.path && !item?.id) { errors.push((item?.title || item?.id || '会话') + '：缺少本地会话信息'); continue }
         try {
-          await api('deleteSession', { agent: item.agent, path: item.path || '', id: item.id || '', cwd: item.cwd || '' })
+          await api('deleteSession', { agent: item.agent, path: item.path || '', id: item.id || '', cwd: item.cwd || '', title: item.title || '' })
           deleted.push(item)
         } catch (error) {
           errors.push((item.title || item.id || '会话') + '：' + error.message)
@@ -573,6 +657,18 @@ export function createWorkspace(ctx, options = {}) {
     },
     setDshView(view) { if ((view === 'agent' || view === 'chat') && state.dshView !== view) patch({ dshView: view }) },
     // Clicking the "DSH 对话" tab returns to the native conversation page with no terminal opened.
+    moveTab(fromId, targetId, after = false) {
+      if (!fromId || !targetId || fromId === targetId) return
+      const fromIndex = state.tabs.findIndex(tab => tab.id === fromId)
+      if (fromIndex < 0) return
+      const tabs = [...state.tabs]
+      const [moved] = tabs.splice(fromIndex, 1)
+      let targetIndex = tabs.findIndex(tab => tab.id === targetId)
+      if (targetIndex < 0) return
+      if (after) targetIndex++
+      tabs.splice(targetIndex, 0, moved)
+      persist(tabs, state.active)
+    },
     openConversationView() {
       if (state.active) { patch({ active: null }); saveOpenTabs(state.tabs, null) }
       showConversationView()
@@ -621,7 +717,8 @@ export function createWorkspace(ctx, options = {}) {
       disposed = true
       for (const entry of sessionWatch.values()) if (entry?.timer) clearTimeout(entry.timer)
       sessionWatch.clear()
-      if (conversationSyncTimer) { clearTimeout(conversationSyncTimer); conversationSyncTimer = null }
+      for (const timer of conversationSyncTimers) clearTimeout(timer)
+      conversationSyncTimers.clear()
       if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null }
       apps.dispose()
       for (const timer of noticeTimers.values()) clearTimeout(timer)

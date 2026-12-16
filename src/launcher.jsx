@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Folder, FolderOpen, GripVertical, History, Pencil, Plus, RefreshCw, Search, Star, X } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
 import { basename } from './workspace.js'
@@ -10,6 +10,7 @@ const fallbackAgents = [
 ]
 
 import { sessionTrigger } from './session-menu.jsx'
+import { TrashDialog } from './trash-dialog.jsx'
 
 export function Tool({ icon: Icon, label, className = '', ...props }) {
   return <button type="button" className={'ah-tool ' + className} title={label} aria-label={label} {...props}><Icon size={16}/></button>
@@ -131,6 +132,15 @@ function ProfilePicker({ agent, workspace, state }) {
   </div>
 }
 
+function highlightText(text, terms) {
+  if (!text || !terms.length) return text
+  const escaped = terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean)
+  if (!escaped.length) return text
+  const parts = String(text).split(new RegExp('(' + escaped.join('|') + ')', 'gi'))
+  if (parts.length === 1) return text
+  return parts.map((part, index) => index % 2 === 1 ? <mark key={index}>{part}</mark> : part)
+}
+
 export function Launcher({ workspace, state, open, drawer }) {
   const { cwd, agents, history, errors, previous, busy } = state
   const agentList = state.agentList?.length ? state.agentList : fallbackAgents
@@ -143,6 +153,44 @@ export function Launcher({ workspace, state, open, drawer }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [batchBusy, setBatchBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [contentSearch, setContentSearch] = useState({ query: '', loading: false, items: [], total: 0, truncated: false, error: '' })
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [pluginInfo, setPluginInfo] = useState(null)
+  const [copiedPlugin, setCopiedPlugin] = useState(false)
+  useEffect(() => {
+    let live = true
+    const timer = setTimeout(async () => {
+      try {
+        const result = await workspace.pluginUpdate?.(false)
+        if (live && result) setPluginInfo(result)
+      } catch { /* keep launcher clean on old hosts/offline */ }
+    }, 400)
+    return () => { live = false; clearTimeout(timer) }
+  }, [workspace])
+  const pluginCommand = pluginInfo?.command || 'dsh plugin --profile web update dsh-uat'
+  const searchSeq = useRef(0)
+  useEffect(() => {
+    const text = query.trim()
+    const seq = ++searchSeq.current
+    if (!text) {
+      setContentSearch({ query: '', loading: false, items: [], total: 0, truncated: false, error: '' })
+      return
+    }
+    setContentSearch(current => ({ ...current, query: text, loading: true, error: '' }))
+    const timer = setTimeout(async () => {
+      try {
+        const result = await workspace.searchSessions(text, 40)
+        if (seq !== searchSeq.current) return
+        setContentSearch({ query: text, loading: false, items: Array.isArray(result.items) ? result.items : [],
+          total: Number(result.total) || 0, truncated: Boolean(result.truncated), error: '' })
+      } catch (error) {
+        if (seq !== searchSeq.current) return
+        setContentSearch({ query: text, loading: false, items: [], total: 0, truncated: false,
+          error: /unknown method/i.test(error?.message || '') ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(error?.message || error) })
+      }
+    }, 320)
+    return () => clearTimeout(timer)
+  }, [query, workspace])
   function exitSelect() { setSelecting(false); setPicked(new Set()); setConfirmDelete(false) }
   function toggleItem(item) {
     const key = item.agent + ':' + item.id
@@ -267,6 +315,10 @@ export function Launcher({ workspace, state, open, drawer }) {
   return <div className={'ah-launcher' + (drawer ? ' ah-drawer' : '')} onKeyDown={navigateResults}>
     <ProjectPicker key={provider} workspace={workspace} cwd={cwd} projects={knownProjects}/>
     <div className="ah-agent-heading"><strong>智能体</strong><span>{available.length}</span>
+      {pluginInfo && <span className="ah-plugin-pill" data-update={pluginInfo.updateAvailable || undefined}
+        title={pluginInfo.error ? pluginInfo.error : pluginInfo.updateAvailable ? '发现插件新版本 ' + pluginInfo.latest : '当前插件版本'}>
+        {pluginInfo.updateAvailable ? '有新版本 v' + pluginInfo.latest : 'dsh-Uat v' + pluginInfo.current}
+      </span>}
       <button className="ah-link" type="button" onClick={() => workspace.apps.agents()}><Plus size={15}/>管理智能体</button>
     </div>
     {!available.length && <button className="ah-command" type="button" onClick={() => workspace.apps.agents()}>安装或添加智能体</button>}
@@ -287,6 +339,13 @@ export function Launcher({ workspace, state, open, drawer }) {
       })}
     </div>
     {state.profileError && <div className="ah-profile-error" role="alert">{state.profileError}</div>}
+    {pluginInfo?.updateAvailable && <div className="ah-plugin-banner" role="status">
+      <span>发现 dsh-Uat 新版本：v{pluginInfo.current} → <strong>v{pluginInfo.latest}</strong></span>
+      <code>{pluginCommand}</code>
+      <button type="button" className="ah-link" onClick={() => {
+        try { void navigator.clipboard?.writeText(pluginCommand).then(() => setCopiedPlugin(true)).catch(() => {}) } catch { /* ignore */ }
+      }}>{copiedPlugin ? '已复制' : '复制更新命令'}</button>
+    </div>}
     {previousTabs.length > 0 && <div className="ah-previous">
       <div className="ah-section"><History size={15}/>上次打开<span className="ah-space"/>
       <Tool label="清除上次打开列表" icon={X} onClick={() => workspace.forget(provider)}/></div>
@@ -297,6 +356,7 @@ export function Launcher({ workspace, state, open, drawer }) {
       </button>)}
     </div>}
     <div className="ah-section">最近会话<span className="ah-space"/>
+      <button type="button" className="ah-link" onClick={() => setTrashOpen(true)}>回收站</button>
       {history.length > 0 && <button type="button" className="ah-link" onClick={() => selecting ? exitSelect() : setSelecting(true)}>{selecting ? '完成' : '多选'}</button>}
       <Tool icon={RefreshCw} label="刷新会话" disabled={busy} className={busy ? 'ah-refreshing' : ''} onClick={() => workspace.refresh(true)}/>
     </div>
@@ -317,7 +377,7 @@ export function Launcher({ workspace, state, open, drawer }) {
         {provider && !available.some(item => item.id === provider) && <option value={provider}>{labels[provider] || provider}</option>}
       </select>
       <div className="ah-query"><Search size={15}/>
-        <input ref={search} type="text" aria-label="搜索会话或项目" placeholder="搜索会话或项目" value={query}
+        <input ref={search} type="text" aria-label="搜索会话或项目" placeholder="搜索会话、项目或对话内容" value={query}
           onChange={e => workspace.filter({ query: e.target.value })}/>
         {query && <Tool icon={X} label="清空搜索" onClick={() => { workspace.filter({ query: '' }); search.current.focus() }}/>}
       </div>
@@ -327,6 +387,26 @@ export function Launcher({ workspace, state, open, drawer }) {
       </div>
     </div>
     {errors.map((error, i) => <div className="ah-error" key={i} role="alert">{error}</div>)}
+    {query.trim() && <section className="ah-search-results" aria-label="对话内容匹配">
+      <div className="ah-search-head"><Search size={14}/><strong>对话内容匹配</strong>
+        <span>{contentSearch.loading ? '搜索中…' : contentSearch.error ? '' : contentSearch.total > 0 ? contentSearch.total + ' 条' + (contentSearch.truncated ? '（显示前 ' + contentSearch.items.length + ' 条）' : '') : '无匹配'}</span>
+      </div>
+      {contentSearch.error && <div className="ah-search-error" role="alert">{contentSearch.error}</div>}
+      {contentSearch.items.map(item => {
+        const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+        return <button type="button" className="ah-record ah-search-item" key={item.agent + ':' + item.id}
+          title={item.agent + ' · ' + item.title + '\n' + item.cwd}
+          onClick={() => open({ agent: item.agent, cwd: item.cwd, title: item.title, resumeId: item.id })}>
+          <Brand agent={item.agent} size={21}/>
+          <span className="ah-search-body">
+            <span className="ah-search-title"><span className="ah-cut">{highlightText(item.title, terms)}</span><em>{labels[item.agent] || item.agent}</em></span>
+            <small className="ah-search-snippet">{highlightText(item.snippet || '', terms)}</small>
+          </span>
+          <span className="ah-search-meta">{item.matches ? item.matches + ' 处' : ''}{item.updatedAt ? <time>{age(item.updatedAt)}</time> : null}</span>
+          <ArrowUpRight size={15} className="ah-enter"/>
+        </button>
+      })}
+    </section>}
     {groups.map(([key, items], i) => <Group key={key} items={items} agents={agents} selected={key === keyOf(cwd)}
       expanded={expanded.includes(key)} sort={searching ? null : sortProps(key, i)}
       searching={searching} workspace={workspace} onOpen={open} duplicate={names.indexOf(names[i]) !== names.lastIndexOf(names[i])}
@@ -334,5 +414,7 @@ export function Launcher({ workspace, state, open, drawer }) {
     {!groups.length && <div role="status" className="ah-empty">{busy ? '正在读取会话…' : query || named || local ? '没有符合条件的会话' : errors.length ? '会话加载失败' : '暂无本地会话'}
       {!busy && (query || named || local) && <button className="ah-link" onClick={() => workspace.filter()}>清除筛选</button>}
     </div>}
+    {pluginInfo && !pluginInfo.updateAvailable && !pluginInfo.error && <div className="ah-plugin-version">{pluginInfo.name || 'dsh-Uat'} v{pluginInfo.current} · 已是最新</div>}
+    {trashOpen && <TrashDialog workspace={workspace} onClose={() => setTrashOpen(false)}/>}
   </div>
 }

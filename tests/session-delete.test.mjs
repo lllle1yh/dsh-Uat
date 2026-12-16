@@ -57,6 +57,15 @@ test('deleteSession moves a local session file to the plugin trash and rejects o
   assert.equal(entries.length, 1)
   assert.match(entries[0], /^claude-.*-thread\.jsonl$/)
   assert.equal(await readFile(join(trash, entries[0]), 'utf8'), '{"type":"user","message":{"content":"hello"}}\n')
+  const trashed = await call('trashList')
+  const claudeTrash = trashed.items.find(item => item.agent === 'claude' && item.restorable)
+  assert.ok(claudeTrash)
+  assert.equal(claudeTrash.target, file)
+  await assert.rejects(call('trashRestore', { name: '../outside' }), /无效/)
+  const restored = await call('trashRestore', { name: claudeTrash.name })
+  assert.equal(restored.restored, true)
+  assert.equal(await readFile(file, 'utf8'), '{"type":"user","message":{"content":"hello"}}\n')
+  await assert.rejects(call('trashRestore', { name: claudeTrash.name }), /不存在或已还原/)
 
   // Pi JSONL session
   const piDir = join(dir, '.pi', 'agent', 'sessions', '--demo--')

@@ -69,3 +69,21 @@ test('open terminal tabs restore after workspace recreation with their active ta
   const active = state.tabs.find(tab => tab.id === state.active)
   assert.equal(active?.resumeId, 's1')
 })
+
+
+test('terminal tabs can be reordered and keep their persisted order', async t => {
+  const storage = new Map()
+  const ws = await workspace(t, storage)
+  ws.startInProject('claude', 'C:/a', { id: 'a1', title: 'A' })
+  const first = ws.snapshot().active
+  ws.startInProject('codex', 'C:/b', { id: 'b1', title: 'B' })
+  const second = ws.snapshot().active
+  ws.startInProject('opencode', 'C:/c', { id: 'c1', title: 'C' })
+  const third = ws.snapshot().active
+  ws.moveTab(third, first, false)
+  assert.equal(JSON.stringify(ws.snapshot().tabs.map(tab => tab.title)), JSON.stringify(['C', 'A', 'B']))
+  ws.moveTab(first, second, true)
+  assert.equal(JSON.stringify(ws.snapshot().tabs.map(tab => tab.title)), JSON.stringify(['C', 'B', 'A']))
+  ws.moveTab(first, second, false)
+  assert.equal(JSON.stringify(ws.snapshot().tabs.map(tab => tab.title)), JSON.stringify(['C', 'A', 'B']))
+})

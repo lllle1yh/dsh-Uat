@@ -62,6 +62,7 @@ export function createTerminal(tab, options = {}, update = () => {}) {
     return true
   }
   term.attachCustomKeyEventHandler(onKey)
+  term.onBell(() => { try { options.onBell?.() } catch { /* ignore */ } })
   let inputHookAt = 0
   term.onData(data => {
     forwarded = true

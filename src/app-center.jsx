@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowUpCircle, Check, ChevronDown, Download, ExternalLink, FolderOpen, PanelsTopLeft, RefreshCw, Settings2, X } from 'lucide-react'
 import { AgentCatalog } from './agent-catalog.jsx'
 import { Brand } from './brand.jsx'
@@ -83,7 +83,21 @@ function CenterDialog({ workspace, state }) {
   const { apps } = workspace
   const dialog = useRef(null)
   const [expanded, setExpanded] = useState(state.focus)
+  const [pluginInfo, setPluginInfo] = useState({ loading: true, checking: false, current: '', latest: null, updateAvailable: false, error: '', command: '', url: '' })
+  const [copiedPlugin, setCopiedPlugin] = useState(false)
   const { job, loading, checking, items, error, auto, autoUpdate, checkedAt, pending } = state
+  async function checkPlugin(force = false) {
+    setPluginInfo(current => ({ ...current, loading: !current.current, checking: true }))
+    try {
+      const result = await workspace.pluginUpdate(force)
+      setPluginInfo({ loading: false, checking: false, current: result.current || '', latest: result.latest || null,
+        updateAvailable: !!result.updateAvailable, error: result.error || '', command: result.command || '', url: result.url || '' })
+    } catch (err) {
+      setPluginInfo(current => ({ ...current, loading: false, checking: false,
+        error: /unknown method/i.test(err?.message || '') ? '宿主尚未更新，请重启 DSH 后重试' : String(err?.message || err) }))
+    }
+  }
+  useEffect(() => { void checkPlugin(false) }, [workspace])
   const listed = items.filter(item => item.kind === 'cli')
   const running = job?.status === 'running'
   const busy = running || pending || loading || checking
@@ -106,6 +120,27 @@ function CenterDialog({ workspace, state }) {
         {updates > 0 && ' · ' + updates + ' 项可更新'}</span>
       <button type="button" className="ah-app-check" disabled={busy} onClick={() => apps.load(true)}>
         <RefreshCw size={13} className={checking ? 'ah-rotating' : ''}/>{checking ? '检查中…' : '检查更新'}</button>
+    </div>
+    <div className="ah-plugin-update" data-update={pluginInfo.updateAvailable || undefined} role="status">
+      <span className="ah-plugin-update-text">
+        {pluginInfo.loading || (pluginInfo.checking && !pluginInfo.current)
+          ? '正在检查插件更新…'
+          : pluginInfo.updateAvailable
+            ? <>dsh-Uat 发现新版本：v{pluginInfo.current} → <strong>v{pluginInfo.latest}</strong></>
+            : pluginInfo.error
+              ? <>dsh-Uat v{pluginInfo.current || '未知'} · {pluginInfo.error}</>
+              : <>dsh-Uat v{pluginInfo.current || ''} 已是最新</>}
+      </span>
+      {pluginInfo.updateAvailable && <>
+        <code title={pluginInfo.command}>{pluginInfo.command}</code>
+        <button type="button" onClick={() => {
+          try { void navigator.clipboard?.writeText(pluginInfo.command).then(() => setCopiedPlugin(true)).catch(() => {}) } catch { /* ignore */ }
+        }}>{copiedPlugin ? '已复制' : '复制命令'}</button>
+        {pluginInfo.url && <a href={pluginInfo.url} target="_blank" rel="noreferrer">npm<ExternalLink size={11}/></a>}
+      </>}
+      {!pluginInfo.updateAvailable && <button type="button" disabled={pluginInfo.checking} onClick={() => { setCopiedPlugin(false); void checkPlugin(true) }}>
+        <RefreshCw size={12} className={pluginInfo.checking ? 'ah-rotating' : ''}/>{pluginInfo.checking ? '检查中…' : '检查插件'}
+      </button>}
     </div>
     {error && <div className="ah-app-feedback" role="alert">{error}</div>}
     {job && (job.status !== 'success' || listed.some(item => item.id === job.id)) && <div className="ah-app-feedback" data-result={job.status} role={job.status === 'error' ? 'alert' : 'status'}>

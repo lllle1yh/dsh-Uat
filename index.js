@@ -23,18 +23,20 @@
  * never takes the host down.
  */
 
-import { cp, mkdir, mkdtemp, open, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { cp, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { cpSync, createReadStream, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
+import { createInterface } from 'node:readline'
 import { listProfiles, profileOptions } from './src/cc-switch.js'
 import { providers, changeProvider, localOptions, listModels } from './src/providers.js'
 import { createSoftwareManager, softwareCliDir } from './src/software.js'
+import { checkPluginUpdate } from './src/plugin-update.js'
 import { searchDirs, refreshSearchDirs } from './src/software-windows.js'
 import { allAgents, resolveAgent, saveCustomAgent, deleteCustomAgent, agentTokens } from './src/agents.js'
-import { opencodeSessions, opencodeMessages, opencodeDatabasePath, deleteSqliteSession } from './src/opencode.js'
+import { opencodeSessions, opencodeMessages, opencodeDatabasePath, deleteSqliteSession, searchSqlite } from './src/opencode.js'
 import { piSessions, piMessages, piRoot } from './src/pi.js'
 import { kimiSessions, kimiMessages, kimiRoot } from './src/kimi.js'
 import { zcodeSessions, zcodeMessages, zcodeDatabasePath } from './src/zcode.js'
@@ -533,6 +535,166 @@ async function readSession(args) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Session full-text search                                            */
+/* ------------------------------------------------------------------ */
+
+function searchTerms(query) {
+  const cleaned = String(query ?? '').trim().slice(0, 100)
+  if (!cleaned) return []
+  return [...new Set(cleaned.toLowerCase().split(/\s+/).filter(Boolean))]
+}
+
+function countMatches(text, term) {
+  if (!term) return 0
+  let count = 0
+  let index = 0
+  while ((index = text.indexOf(term, index)) >= 0) {
+    count++
+    index += Math.max(1, term.length)
+  }
+  return count
+}
+
+function buildSearchResult(agent, item, messages, terms) {
+  const title = String(item.title || '')
+  const cleanMessages = (messages || []).filter(message => message && typeof message.text === 'string' && message.text.trim())
+  const haystack = [title, ...cleanMessages.map(message => message.text)].join('\n').toLowerCase()
+  if (!terms.every(term => haystack.includes(term))) return null
+  let bestMessage = null
+  let bestScore = -1
+  for (const message of cleanMessages) {
+    const low = message.text.toLowerCase()
+    if (!terms.some(term => low.includes(term))) continue
+    const score = (terms.every(term => low.includes(term)) ? 100000 : 0) +
+      terms.reduce((sum, term) => sum + countMatches(low, term), 0)
+    if (score > bestScore) { bestScore = score; bestMessage = message }
+  }
+  const source = bestMessage ? bestMessage.text : title
+  const lowSource = source.toLowerCase()
+  let index = -1
+  let matchedTerm = ''
+  for (const term of terms) {
+    const at = lowSource.indexOf(term)
+    if (at >= 0 && (index < 0 || at < index)) { index = at; matchedTerm = term }
+  }
+  const start = Math.max(0, index - 36)
+  const end = Math.min(source.length, (index < 0 ? 0 : index + matchedTerm.length) + 64)
+  const snippet = (start > 0 ? '…' : '') + source.slice(start, end).replace(/\s+/g, ' ').trim() + (end < source.length ? '…' : '')
+  const matches = terms.reduce((sum, term) => sum + countMatches(haystack, term), 0)
+  return {
+    agent,
+    id: String(item.id || ''),
+    path: String(item.path || item.id || ''),
+    title: title || snippet.slice(0, 60),
+    cwd: String(item.cwd || ''),
+    project: String(item.project || projectLabel(item.cwd, '')),
+    updatedAt: Number(item.updatedAt) || 0,
+    snippet,
+    matches,
+  }
+}
+
+async function searchSessions(state, args) {
+  const terms = searchTerms(args?.query)
+  if (!terms.length) return { items: [], total: 0, truncated: false, scanned: 0 }
+  const limit = clampInt(args?.limit, 1, 100, 40)
+  const perAgent = clampInt(args?.perAgentLimit, 10, 200, 80)
+  const allAgents = ['claude', 'codex', 'opencode', 'zcode', 'pi', 'kimi', 'qwen', 'copilot', 'amp']
+  const requested = Array.isArray(args?.agents) ? args.agents.filter(agent => allAgents.includes(agent)) : allAgents
+  const results = []
+  let scanned = 0
+  await Promise.all(requested.map(async agent => {
+    try {
+      if (agent === 'claude' || agent === 'codex') {
+        const { items } = await listSessions(state, { agent, limit: perAgent })
+        for (const item of items) {
+          if (state.closed) return
+          scanned++
+          try {
+            const detail = await readSession({ agent, path: item.path })
+            const result = buildSearchResult(agent, item, detail.messages, terms)
+            if (result) results.push(result)
+          } catch { /* skip unreadable session */ }
+        }
+        return
+      }
+      if (agent === 'opencode' || agent === 'zcode') {
+        const dbPath = agent === 'opencode' ? opencodeDatabasePath() : zcodeDatabasePath()
+        const items = searchSqlite(dbPath, terms, perAgent)
+        for (const item of items) {
+          scanned++
+          const result = buildSearchResult(agent, item, item.messages, terms)
+          if (result) results.push(result)
+        }
+        return
+      }
+      if (agent === 'pi') {
+        const root = piRoot()
+        for (const item of await piSessions(root, perAgent)) {
+          scanned++
+          try {
+            const detail = await piMessages(item.path, root)
+            const result = buildSearchResult(agent, item, detail.messages, terms)
+            if (result) results.push(result)
+          } catch { /* skip */ }
+        }
+        return
+      }
+      if (agent === 'qwen') {
+        const root = qwenRoot()
+        for (const item of await qwenSessions(root, perAgent)) {
+          scanned++
+          try {
+            const detail = await qwenMessages(item.path, root)
+            const result = buildSearchResult(agent, item, detail.messages, terms)
+            if (result) results.push(result)
+          } catch { /* skip */ }
+        }
+        return
+      }
+      if (agent === 'kimi') {
+        const root = kimiRoot()
+        for (const item of await kimiSessions(root, perAgent)) {
+          scanned++
+          try {
+            const detail = await kimiMessages(item.path, root)
+            const result = buildSearchResult(agent, item, detail.messages, terms)
+            if (result) results.push(result)
+          } catch { /* skip */ }
+        }
+        return
+      }
+      if (agent === 'copilot') {
+        const root = copilotRoot()
+        for (const item of await copilotSessions(root, perAgent)) {
+          scanned++
+          try {
+            const detail = await copilotMessages(item.path, root)
+            const result = buildSearchResult(agent, item, detail.messages, terms)
+            if (result) results.push(result)
+          } catch { /* skip */ }
+        }
+        return
+      }
+      if (agent === 'amp') {
+        const root = ampThreadsRoot()
+        for (const item of await ampSessions(root, perAgent)) {
+          scanned++
+          try {
+            const detail = await ampMessages(item.path, root)
+            const result = buildSearchResult(agent, item, detail.messages, terms)
+            if (result) results.push(result)
+          } catch { /* skip */ }
+        }
+      }
+    } catch { /* keep other agents */ }
+  }))
+  results.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  const total = results.length
+  return { items: results.slice(0, limit), total, truncated: total > limit, scanned }
+}
+
+/* ------------------------------------------------------------------ */
 /* Session deletion                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -543,8 +705,55 @@ function sessionPathInRoot(root, file) {
   return target
 }
 
-async function moveSessionToTrash(agent, target, recursive = false) {
-  const trash = join(homedir(), '.dsh', 'dsh-uat', 'trash')
+function trashFolder() {
+  return join(homedir(), '.dsh', 'dsh-uat', 'trash')
+}
+
+function trashIndexPath() {
+  return join(homedir(), '.dsh', 'dsh-uat', 'trash-index.json')
+}
+
+async function readTrashIndex() {
+  try {
+    const raw = JSON.parse(await readFile(trashIndexPath(), 'utf8'))
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  } catch { return {} }
+}
+
+async function writeTrashIndex(index) {
+  const file = trashIndexPath()
+  const temp = file + '.' + randomUUID() + '.tmp'
+  try {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 })
+    await writeFile(temp, JSON.stringify(index, null, 2), { flag: 'wx', mode: 0o600 })
+    await rename(temp, file)
+  } catch {
+    await unlink(temp).catch(() => {})
+    throw new Error('无法写入回收站索引')
+  }
+}
+
+function restoreRootFor(agent) {
+  if (agent === 'claude') return CLAUDE_ROOT
+  if (agent === 'codex') return CODEX_ROOT
+  if (agent === 'pi') return piRoot()
+  if (agent === 'qwen') return qwenRoot()
+  if (agent === 'kimi') return kimiRoot()
+  if (agent === 'copilot') return copilotSessionStateRoot()
+  if (agent === 'amp') return ampThreadsRoot()
+  return ''
+}
+
+function restorableTarget(agent, target) {
+  if (!target || typeof target !== 'string' || !isAbsolute(target)) return false
+  const root = restoreRootFor(agent)
+  if (!root) return false
+  const rel = relative(resolve(root), resolve(target))
+  return Boolean(rel) && !rel.startsWith('..') && !rel.includes(':')
+}
+
+async function moveSessionToTrash(agent, target, recursive = false, meta = {}) {
+  const trash = trashFolder()
   await mkdir(trash, { recursive: true, mode: 0o700 })
   const destination = join(trash, `${agent}-${Date.now()}-${randomUUID().slice(0, 8)}-${basename(target)}`)
   try {
@@ -559,24 +768,117 @@ async function moveSessionToTrash(agent, target, recursive = false) {
       throw error
     }
   }
+  try {
+    const index = await readTrashIndex()
+    index[basename(destination)] = { agent, target: resolve(target), recursive, title: typeof meta.title === 'string' ? meta.title.slice(0, 200) : '', cwd: typeof meta.cwd === 'string' ? meta.cwd : '', deletedAt: Date.now() }
+    await writeTrashIndex(index)
+  } catch { /* restoring will be unavailable for this entry */ }
   return destination
+}
+
+async function inferTrashTitle(agent, file, info) {
+  if (!info.isFile()) return ''
+  if (agent !== 'claude' && agent !== 'codex') return ''
+  try {
+    const handle = await open(file, 'r')
+    let head = ''
+    try {
+      const buffer = Buffer.alloc(Math.min(info.size, HEAD_BYTES))
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+      head = buffer.subarray(0, bytesRead).toString('utf8')
+    } finally { await handle.close() }
+    return (agent === 'claude' ? claudeHeadInfo(head) : codexHeadInfo(head)).title || ''
+  } catch { return '' }
+}
+
+async function trashList() {
+  let entries = []
+  try { entries = await readdir(trashFolder(), { withFileTypes: true }) } catch { return { items: [] } }
+  const index = await readTrashIndex()
+  const items = []
+  for (const entry of entries) {
+    const name = entry.name
+    const file = join(trashFolder(), name)
+    const info = await stat(file).catch(() => null)
+    if (!info) continue
+    const meta = index[name]
+    const agent = meta?.agent || String(name).split('-')[0] || ''
+    const target = typeof meta?.target === 'string' ? meta.target : ''
+    const title = (typeof meta?.title === 'string' && meta.title) || (await inferTrashTitle(agent, file, info)) || (target ? basename(target) : name)
+    items.push({
+      name,
+      agent,
+      kind: entry.isDirectory() ? 'dir' : 'file',
+      target,
+      title,
+      restorable: Boolean(target && restorableTarget(agent, target)),
+      deletedAt: Number(meta?.deletedAt) || info.mtimeMs || 0,
+      size: info.size || 0,
+    })
+  }
+  items.sort((a, b) => b.deletedAt - a.deletedAt)
+  return { items }
+}
+
+async function trashRestore(args) {
+  const name = typeof args?.name === 'string' ? args.name : ''
+  if (!name || basename(name) !== name || name.includes('..')) throw new Error('回收站条目无效')
+  const source = join(trashFolder(), name)
+  const info = await stat(source).catch(() => null)
+  if (!info) throw new Error('回收站条目不存在或已还原')
+  const index = await readTrashIndex()
+  const meta = index[name]
+  if (!meta || !meta.agent || !restorableTarget(meta.agent, meta.target)) {
+    throw new Error('该回收站条目缺少原始路径记录，无法自动还原')
+  }
+  const target = resolve(meta.target)
+  if (await stat(target).catch(() => null)) throw new Error('原位置已存在同名文件或目录，无法还原')
+  await mkdir(dirname(target), { recursive: true })
+  try {
+    await rename(source, target)
+  } catch (error) {
+    if (error.code === 'EXDEV') {
+      await cp(source, target, { recursive: Boolean(meta.recursive) })
+      await rm(source, { recursive: true, force: true })
+    } else {
+      throw error
+    }
+  }
+  delete index[name]
+  await writeTrashIndex(index).catch(() => {})
+  return { restored: true, target, agent: meta.agent }
+}
+
+async function trashEmpty() {
+  let entries = []
+  try { entries = await readdir(trashFolder()) } catch { return { removed: 0 } }
+  let removed = 0
+  for (const name of entries) {
+    try {
+      await rm(join(trashFolder(), name), { recursive: true, force: true })
+      removed++
+    } catch { /* keep item on failure */ }
+  }
+  await writeTrashIndex({}).catch(() => {})
+  return { removed }
 }
 
 async function deleteSession(args) {
   const agent = String(args?.agent || '')
   const file = typeof args?.path === 'string' ? args.path : ''
+  const meta = { title: typeof args?.title === 'string' ? args.title : '', cwd: typeof args?.cwd === 'string' ? args.cwd : '' }
   if (agent === 'claude' || agent === 'codex') {
     const target = sessionPathInRoot(agent === 'claude' ? CLAUDE_ROOT : CODEX_ROOT, file)
     const info = await stat(target).catch(() => null)
     if (!info?.isFile() || !target.toLowerCase().endsWith('.jsonl')) throw new Error('会话文件不存在或已删除')
-    await moveSessionToTrash(agent, target)
+    await moveSessionToTrash(agent, target, false, meta)
     return { deleted: true }
   }
   if (agent === 'pi') {
     const target = sessionPathInRoot(piRoot(), file)
     const info = await stat(target).catch(() => null)
     if (!info?.isFile() || !target.toLowerCase().endsWith('.jsonl')) throw new Error('会话文件不存在或已删除')
-    await moveSessionToTrash(agent, target)
+    await moveSessionToTrash(agent, target, false, meta)
     return { deleted: true }
   }
   if (agent === 'qwen') {
@@ -586,7 +888,7 @@ async function deleteSession(args) {
     await moveSessionToTrash(agent, target)
     const sidecar = target.replace(/\.jsonl$/i, '.title.json')
     if (sidecar !== target && await stat(sidecar).catch(() => null).then(info => info?.isFile())) {
-      await moveSessionToTrash(agent, sidecar)
+      await moveSessionToTrash(agent, sidecar, false, { ...meta, title: meta.title ? meta.title + ' (标题)' : '' })
     }
     return { deleted: true }
   }
@@ -606,7 +908,7 @@ async function deleteSession(args) {
     if (!rel || rel.startsWith('..') || rel.includes(':')) throw new Error('会话路径无效')
     const folder = await stat(dir).catch(() => null)
     if (!folder?.isDirectory()) throw new Error('会话目录不存在或已删除')
-    await moveSessionToTrash(agent, dir, true)
+    await moveSessionToTrash(agent, dir, true, meta)
     return { deleted: true }
   }
   if (agent === 'copilot') {
@@ -618,14 +920,14 @@ async function deleteSession(args) {
     if (!rel || rel.startsWith('..') || rel.includes(':')) throw new Error('会话路径无效')
     const folder = await stat(dir).catch(() => null)
     if (!folder?.isDirectory()) throw new Error('会话目录不存在或已删除')
-    await moveSessionToTrash(agent, dir, true)
+    await moveSessionToTrash(agent, dir, true, meta)
     return { deleted: true }
   }
   if (agent === 'amp') {
     const target = sessionPathInRoot(ampThreadsRoot(), file)
     const info = await stat(target).catch(() => null)
     if (!info?.isFile() || !target.toLowerCase().endsWith('.json')) throw new Error('会话文件不存在或已删除')
-    await moveSessionToTrash(agent, target)
+    await moveSessionToTrash(agent, target, false, meta)
     return { deleted: true }
   }
   if (agent === 'opencode' || agent === 'zcode') {
@@ -835,6 +1137,38 @@ async function openTerminal(args) {
     spawn(shell, ['-lc', `cd "${cwd}" && ${cli}`], { cwd, detached: true, stdio: 'ignore' }).unref()
   }
   return { opened: true, cwd, command: cli }
+}
+
+/* ------------------------------------------------------------------ */
+/* Session export                                                      */
+/* ------------------------------------------------------------------ */
+
+async function exportSession(args) {
+  const agent = String(args?.agent || '')
+  const file = typeof args?.path === 'string' ? args.path : ''
+  if (agent === 'claude' || agent === 'codex') {
+    const root = agent === 'claude' ? CLAUDE_ROOT : CODEX_ROOT
+    if (!file || !isInside(root, file)) throw new Error('session path is outside the known store')
+    const info = await stat(file).catch(() => null)
+    if (!info?.isFile()) throw new Error('会话文件不存在或已删除')
+    const messages = []
+    const input = createReadStream(file, { encoding: 'utf8' })
+    const lines = createInterface({ input, crlfDelay: Infinity })
+    try {
+      for await (const line of lines) {
+        if (!line || line[0] !== '{') continue
+        let parsed = []
+        try { parsed = agent === 'claude' ? claudeMessages(line) : codexMessages(line) } catch { continue }
+        for (const message of parsed) messages.push(message)
+        if (messages.length > 10000) messages.splice(0, messages.length - 10000)
+      }
+    } finally {
+      lines.close()
+      input.destroy()
+    }
+    return { agent, path: file, title: messages.find(message => message.role === 'user')?.text ?? '', messages }
+  }
+  return readSession(args)
 }
 
 /* ------------------------------------------------------------------ */
@@ -1258,16 +1592,57 @@ function upgradeHandler(state, ctx) {
   }
 }
 
+const pluginUpdateCache = { at: 0, ttl: 0, result: null, running: null }
+
+async function pluginUpdate(args = {}) {
+  const force = args?.force === true
+  const now = Date.now()
+  if (!force && pluginUpdateCache.result && now - pluginUpdateCache.at < pluginUpdateCache.ttl) {
+    return { ...pluginUpdateCache.result, cached: true }
+  }
+  if (pluginUpdateCache.running) return pluginUpdateCache.running
+  pluginUpdateCache.running = (async () => {
+    let name = 'dsh-uat', current = ''
+    try {
+      const pkg = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'))
+      if (typeof pkg.name === 'string' && pkg.name) name = pkg.name
+      if (typeof pkg.version === 'string' && pkg.version) current = pkg.version
+    } catch { /* use defaults */ }
+    const result = await checkPluginUpdate({ current, name })
+    pluginUpdateCache.result = result
+    pluginUpdateCache.at = Date.now()
+    pluginUpdateCache.ttl = result.error ? 5 * 60_000 : 6 * 60 * 60_000
+    return result
+  })()
+  try {
+    return await pluginUpdateCache.running
+  } finally {
+    pluginUpdateCache.running = null
+  }
+}
+
 async function dispatch(state, ctx, body, res) {
   const method = String(body?.method ?? '')
   const args = body?.args ?? {}
   switch (method) {
     case 'agents':
-      return { agents: await agentList(), providerApi: 1, softwareApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
+      return { agents: await agentList(), providerApi: 1, softwareApi: 1, searchApi: 1, pluginUpdateApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
     case 'saveImage':
       return saveImage(args)
     case 'deleteSession':
       return deleteSession(args)
+    case 'trashList':
+      return trashList()
+    case 'trashRestore':
+      return trashRestore(args)
+    case 'trashEmpty':
+      return trashEmpty()
+    case 'searchSessions':
+      return searchSessions(state, args)
+    case 'pluginUpdate':
+      return pluginUpdate(args)
+    case 'exportSession':
+      return exportSession(args)
     case 'saveAgent':
       return saveCustomAgent(args)
     case 'deleteAgent':

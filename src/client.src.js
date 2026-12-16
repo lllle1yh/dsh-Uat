@@ -17,6 +17,7 @@ import { sessionTrigger } from './session-menu.jsx'
 import { TerminalThemePicker } from './terminal-theme-picker.jsx'
 
 const PANEL_ID = 'dsh-uat'
+function folderLabel(path) { return String(path || '').split(/[\\/]/).filter(Boolean).pop() || path || '' }
 const statuses = { starting: '启动中', running: '运行中', reconnecting: '重连中', exited: '已退出', error: '连接失败', attached: '已停靠', hidden: '已收起', existing: '独立窗口', independent: '已分离', choices: '选择窗口', closing: '正在关闭', suspended: '待恢复' }
 
 function nativeViewButtons() {
@@ -90,7 +91,33 @@ function useNativeViewLabel() {
   }, [])
   return label
 }
-function isChatLabel(label) { return /对话|Chat/i.test(label || '') }
+function currentConversationSurface() {
+  try {
+    const list = [...document.querySelectorAll('[data-conversation-content]')]
+    const el = list.find(item => item.getClientRects().length > 0) || list[0] || null
+    return el ? { el, session: el.getAttribute('data-conversation-session') || '' } : null
+  } catch { return null }
+}
+function sameSurfaceValue(a, b) {
+  return (!a && !b) || (!!a && !!b && a.el === b.el && a.session === b.session)
+}
+function useConversationSurface() {
+  const [surface, setSurface] = useState(() => currentConversationSurface())
+  useEffect(() => {
+    let frame = 0
+    const sync = () => {
+      frame = 0
+      const next = currentConversationSurface()
+      setSurface(prev => sameSurfaceValue(prev, next) ? prev : next)
+    }
+    sync()
+    const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(sync) })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-conversation-session'] })
+    return () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame) }
+  }, [])
+  return surface
+}
+function isChatLabel(label) { return !label || /对话|Chat/i.test(label) }
 
 // Native 智能体 view: always the agent management/launcher page.
 function AgentView({ workspace, sessionId, useSessions }) {
@@ -108,9 +135,17 @@ function AgentView({ workspace, sessionId, useSessions }) {
 function ChatTerminalPortal({ workspace }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
   const nativeLabel = useNativeViewLabel()
+  const surface = useConversationSurface()
   const active = state.tabs.find(tab => tab.id === state.active)
-  const show = !!active && isChatLabel(nativeLabel)
+  const blankSession = !nativeLabel
+  const sameSurface = !state.overlayTarget || (!!surface && sameSurfaceValue(state.overlayTarget, surface))
+  const terminalOnBlank = blankSession && !!active && sameSurface
+  const managerFallback = blankSession && !active && state.dshView === 'agent' && sameSurface
+  const show = (!!active && !!nativeLabel && isChatLabel(nativeLabel)) || terminalOnBlank || managerFallback
   const [host, setHost] = useState(null)
+  useEffect(() => {
+    if (blankSession && surface && active && !state.overlayTarget) workspace.setOverlayTarget(surface)
+  }, [blankSession, surface, active, state.overlayTarget, workspace])
   useEffect(() => {
     if (!show) { setHost(null); return }
     const mount = document.createElement('div')
@@ -140,7 +175,7 @@ function ChatTerminalPortal({ workspace }) {
     return () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame); mount.remove(); setHost(null) }
   }, [show])
   if (!show || !host) return null
-  return createPortal(<Panel workspace={workspace}/>, host)
+  return createPortal(<Panel workspace={workspace} manager={managerFallback}/>, host)
 }
 
 // Older builds registered PANEL_ID as an independent main panel. Keep a tiny
@@ -167,11 +202,13 @@ function CloseConfirm({ closing, onClose, onConfirm }) {
 function UnifiedTabs({ workspace }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
   const [closing, setClosing] = useState(null)
+  const [dragTab, setDragTab] = useState(null)
+  const [dropTarget, setDropTarget] = useState(null)
   const active = state.tabs.find(tab => tab.id === state.active)
   const nativeLabel = useNativeViewLabel()
   const inChat = isChatLabel(nativeLabel)
   const terminalActive = !!active && inChat
-  const dshActive = inChat && !active
+  const dshActive = inChat && !active && !(nativeLabel === '' && state.dshView === 'agent')
   function requestClose(tab, event) {
     event.stopPropagation()
     if (tab.status === 'exited' || tab.status === 'error') workspace.close(tab.id)
@@ -185,7 +222,33 @@ function UnifiedTabs({ workspace }) {
       </button>
       {state.tabs.map(tab => {
         const selected = terminalActive && tab === active
-        return <div className="ah-utab-wrap" key={tab.id} data-active={selected || undefined}>
+        const dropping = dropTarget?.id === tab.id && dragTab && dragTab !== tab.id
+        return <div className="ah-utab-wrap" key={tab.id} data-active={selected || undefined} data-attention={tab.attention || undefined}
+          data-drop={dropping ? (dropTarget.after ? 'after' : 'before') : undefined} data-dragging={dragTab === tab.id || undefined}
+          draggable
+          onDragStart={event => {
+            setDragTab(tab.id)
+            event.dataTransfer.effectAllowed = 'move'
+            event.dataTransfer.setData('application/x-dsh-uat-tab', tab.id)
+          }}
+          onDragOver={event => {
+            if (!dragTab || dragTab === tab.id) return
+            event.preventDefault()
+            event.dataTransfer.dropEffect = 'move'
+            const rect = event.currentTarget.getBoundingClientRect()
+            const after = event.clientY >= rect.top + rect.height / 2 && event.clientX >= rect.left + rect.width / 2 ? true : event.clientX >= rect.left + rect.width / 2
+            setDropTarget(current => current?.id === tab.id && current.after === after ? current : { id: tab.id, after })
+          }}
+          onDragLeave={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setDropTarget(current => current?.id === tab.id ? null : current)
+          }}
+          onDrop={event => {
+            event.preventDefault()
+            const fromId = dragTab || event.dataTransfer.getData('application/x-dsh-uat-tab')
+            if (fromId && fromId !== tab.id) workspace.moveTab(fromId, tab.id, dropTarget?.after === true)
+            setDragTab(null); setDropTarget(null)
+          }}
+          onDragEnd={() => { setDragTab(null); setDropTarget(null) }}>
           <button type="button" role="tab" className="ah-utab" aria-selected={selected} data-active={selected || undefined}
             {...sessionTrigger(workspace, tab, true)}
             aria-label={labels[tab.agent] + ' · ' + tab.title + ' · ' + statuses[tab.status]}
@@ -221,11 +284,23 @@ function UnifiedTabsPortal({ workspace }) {
       const native = document.querySelector('[data-conversation-tabs]')
       const row = native?.parentElement
       const header = row?.parentElement
-      if (!native || !row || !header) {
+      if (native && row && header) {
+        delete mount.dataset.blank
+        if (mount.parentElement !== header || mount.previousElementSibling !== row) header.insertBefore(mount, row.nextSibling)
+        setHost(current => current === mount ? current : mount)
+        return
+      }
+      // New/blank DSH session hides the native view tabs; mount the tab row in its header instead.
+      const contents = [...document.querySelectorAll('[data-conversation-content]')]
+      const content = contents.find(el => el.getClientRects().length > 0) || contents[0]
+      const root = content?.parentElement
+      const headerFallback = root ? [...root.children].find(child => child.tagName === 'HEADER') : null
+      if (!content || !headerFallback) {
         if (mount.isConnected) mount.remove()
         return
       }
-      if (mount.parentElement !== header || mount.previousElementSibling !== row) header.insertBefore(mount, row.nextSibling)
+      mount.dataset.blank = 'true'
+      if (mount.parentElement !== headerFallback) headerFallback.appendChild(mount)
       setHost(current => current === mount ? current : mount)
     }
     let frame = 0
@@ -241,7 +316,8 @@ function UnifiedTabsPortal({ workspace }) {
         if (target.nodeType === 1 && target.closest?.('.ah-root, .xterm')) return false
         for (const node of [...record.addedNodes, ...record.removedNodes]) {
           if (node === mount) return true
-          if (node.nodeType === 1 && (node.matches?.('[data-conversation-tabs]') || node.querySelector?.('[data-conversation-tabs]'))) return true
+          if (node.nodeType === 1 && (node.matches?.('[data-conversation-tabs], [data-conversation-content]') ||
+            node.querySelector?.('[data-conversation-tabs], [data-conversation-content]'))) return true
         }
         return false
       })
@@ -269,7 +345,7 @@ function Console({ workspace, tab, drawer = false, onToggleDrawer }) {
       </button>
       <small>重启后为节省资源暂未启动，点击恢复并续聊原会话。</small>
     </div>
-    <div className="ah-status"><i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span><span className="ah-cut" title={tab.cwd}>{tab.cwd}</span></div>
+    <div className="ah-status"><i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span><span className="ah-cut" title={tab.cwd}>{folderLabel(tab.cwd)}</span></div>
   </div>
   const stopped = tab.status === 'exited' || tab.status === 'error'
   return <div className="ah-live">
@@ -285,7 +361,7 @@ function Console({ workspace, tab, drawer = false, onToggleDrawer }) {
       {onToggleDrawer && <Tool icon={PanelLeft} label={drawer ? '收起会话列表' : '展开会话列表'} aria-pressed={drawer} onClick={onToggleDrawer}/>}
       <i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span>
       {tab.profileName && <><span className="ah-cut" title={tab.profileName}>{tab.profileName}</span><span className="ah-divider">/</span></>}
-      <span className="ah-cut" title={tab.cwd}>{tab.cwd}</span><span className="ah-space"/>
+      <span className="ah-cut ah-status-path" title={tab.cwd}>{folderLabel(tab.cwd)}</span><span className="ah-space"/>
       {tab.imageNotice && !tab.imageNotice.restored && <span className="ah-image-notice" role="status" data-error={tab.imageNotice.error || undefined}
         title={tab.imageNotice.text}>{tab.imageNotice.text}</span>}
       <TerminalThemePicker workspace={workspace} preference={workspace.snapshot().terminalTheme}/>

@@ -144,6 +144,7 @@
 .ah-root .ah-record { width:100%; padding:0 9px 0 24px; height:40px; gap:10px; color:var(--ink); font-size:13px }
 .ah-previous .ah-record { padding-left:6px }
 .ah-record .ah-cut { flex:1 }
+.ah-search-title .ah-cut { flex:0 1 auto }
 .ah-record time, .ah-agent-label, .ah-enter { color:var(--muted); font-size:12px }
 .ah-agent-label { min-width:90px; font-size:11px }
 .ah-record time { font-variant-numeric:tabular-nums; text-align:right; min-width:75px }
@@ -155,12 +156,13 @@
 .ah-root .ah-link { color:var(--blue); margin:0 }
 .ah-empty, .ah-error { display:flex; align-items:center; justify-content:center; padding:24px 0; color:var(--muted); gap:8px; flex-wrap:wrap }
 .ah-root [role=alert] { color:var(--red); overflow-wrap:anywhere }
-.ah-live { display:flex; flex-direction:column; height:100% }
+.ah-live { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden }
 .ah-console { position:absolute; inset:10px 6px 5px 14px; background:var(--bg); color:var(--ink); overflow:hidden; text-align:left }
 .ah-host .xterm { height:100%; padding:0; letter-spacing:0; user-select:text; background-color:var(--ah-term-bg,transparent) }
 .ah-host .xterm .xterm-viewport { background-color:var(--ah-term-bg,var(--bg)) !important }
 .ah-host .xterm :focus { outline:0 }
-.ah-status { height:33px; flex:none; border-top:1px solid var(--line); gap:7px; padding:0 10px 0 16px; color:var(--muted); font-size:11px; white-space:nowrap }
+.ah-host { flex:1 1 0; min-height:0 }
+.ah-status { position:relative; z-index:2; height:33px; flex:0 0 33px; border-top:1px solid var(--line); background:var(--bg); gap:7px; padding:0 10px 0 16px; color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden }
 .ah-status .ah-tool { height:23px; width:24px }
 .ah-status .ah-tool svg { width:14px }
 .ah-root .ah-font { padding:3px; font-variant-numeric:tabular-nums }
@@ -326,3 +328,51 @@
 
 .ah-restore-banner { flex:none; display:flex; align-items:center; gap:6px; padding:7px 12px; border-top:1px solid var(--line); background:var(--wash); color:var(--blue); font-size:12px; }
 .ah-restore-banner svg { flex:none; }
+
+.ah-search-results { margin: 0 0 16px; border:1px solid var(--line); border-radius:8px; background:var(--bg); overflow:hidden }
+.ah-search-head { display:flex; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted) }
+.ah-search-head strong { font-size:12px; color:var(--ink); font-weight:600 }
+.ah-search-head span { margin-left:auto; color:var(--muted) }
+.ah-search-error { padding:8px 10px; font-size:12px; color:var(--red) }
+.ah-root .ah-search-item { width:100%; height:auto; min-height:56px; align-items:flex-start; padding:10px 12px; border-radius:0; border-bottom:1px solid var(--line); gap:9px; text-align:left; line-height:1.45 }
+.ah-search-item:last-child { border-bottom:0 }
+.ah-search-body { display:grid; gap:3px; flex:1; min-width:0 }
+.ah-search-title { display:flex; align-items:center; gap:8px; min-width:0 }
+.ah-search-title em { font-style:normal; font-size:11px; color:var(--muted); flex:none }
+.ah-search-snippet { display:block; color:var(--muted); font-size:11.5px; line-height:1.55; overflow-wrap:anywhere; white-space:normal; margin-top:1px }
+.ah-search-snippet mark, .ah-search-title mark { background:color-mix(in srgb, #f5c542 45%, transparent); color:inherit; border-radius:2px; padding:0 1px }
+.ah-search-meta { display:flex; flex-direction:column; align-items:flex-end; gap:2px; color:var(--muted); font-size:11px; flex:none }
+.ah-root .ah-search-item:hover { background:var(--quiet) }
+
+.ah-utab-wrap[data-attention=true] { background:var(--wash); border-color:color-mix(in srgb, var(--blue) 35%, transparent); }
+.ah-unified-tabs .ah-utab-wrap[data-attention=true] .ah-utab { color:var(--blue); font-weight:600; }
+.ah-utab-wrap[data-attention=true] .ah-ustate { box-shadow:0 0 0 3px color-mix(in srgb, var(--blue) 22%, transparent); }
+.ah-providers.ah-trash-dialog { width:min(640px,94vw); }
+.ah-trash-dialog .ah-trash-list { margin-top:10px; max-height:min(52dvh,460px); overflow:auto; border:1px solid var(--line); border-radius:8px; }
+.ah-trash-dialog .ah-trash-item { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); min-width:0; }
+.ah-trash-dialog .ah-trash-item:last-child { border-bottom:0; }
+.ah-trash-dialog .ah-trash-item time { flex:none; font-size:11px; color:var(--muted); }
+.ah-trash-dialog .ah-trash-item button { flex:none; display:inline-flex; align-items:center; gap:4px; font-size:12px; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
+.ah-trash-dialog .ah-trash-item button:disabled { opacity:.5; cursor:default; }
+.ah-trash-dialog footer .ah-provider-delete { display:inline-flex; align-items:center; gap:4px; border:0; background:none; color:var(--red); }
+.ah-trash-dialog .ah-provider-empty { padding:18px 10px; text-align:center; color:var(--muted); margin:0; }
+.ah-trash-dialog footer { display:flex; align-items:center; gap:8px; }
+
+.ah-unified-mount[data-blank=true] { margin-top:8px; padding-bottom:10px; }
+header:has(> .ah-unified-mount[data-blank=true]) { border-bottom:.5px solid var(--dsw-alias-border-l1, #e5e7ec) !important; min-height:0; padding-bottom:0; }
+
+.ah-plugin-banner { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 16px; padding:8px 10px; border:1px solid color-mix(in srgb, var(--blue) 35%, var(--line)); border-radius:8px; background:var(--wash); color:var(--ink); font-size:12px }
+.ah-plugin-banner > span { flex:1 1 160px }
+.ah-plugin-banner strong { color:var(--blue) }
+.ah-plugin-banner code { font:11px/1.4 Consolas, monospace; padding:3px 6px; border:1px solid var(--line); border-radius:5px; background:var(--bg); max-width:100%; overflow-wrap:anywhere }
+.ah-plugin-version { margin:14px 0 0; color:var(--muted); font-size:11px; text-align:center }
+
+.ah-plugin-pill { margin-left:auto; font-size:11px; color:var(--muted); white-space:nowrap; }
+.ah-plugin-pill[data-update=true] { color:var(--blue); font-weight:600; }
+.ah-agent-heading .ah-plugin-pill { margin-left:auto; }
+.ah-agent-heading .ah-plugin-pill + .ah-link { margin-left:4px; }
+
+.ah-utab-wrap[draggable=true] { cursor:grab; }
+.ah-utab-wrap[data-dragging=true] { opacity:.55; }
+.ah-utab-wrap[data-drop=before] { box-shadow:-2px 0 0 var(--blue); }
+.ah-utab-wrap[data-drop=after] { box-shadow:2px 0 0 var(--blue); }

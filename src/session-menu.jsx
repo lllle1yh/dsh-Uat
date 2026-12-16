@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Copy, FolderOpen, GitFork, Mail, MailOpen, PencilLine, Pin, PinOff, SquareArrowOutUpRight, SquareTerminal, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Copy, Download, FolderOpen, GitFork, Mail, MailOpen, PencilLine, Pin, PinOff, SquareArrowOutUpRight, SquareTerminal, Trash2 } from 'lucide-react'
 import { sessionIdentity } from './session-state.js'
 import { labels } from './brand.jsx'
 
@@ -45,6 +45,7 @@ function Popup({ workspace, state, menu }) {
   const [error, setError] = useState('')
   const [name, setName] = useState(item.title)
   const canResume = tab || !!id && state.agents[item.agent] === true
+  const canExport = !tab && !!id && !!(item.path || id)
   const deletableAgents = ['claude', 'codex', 'opencode', 'pi', 'kimi', 'zcode', 'qwen', 'copilot', 'amp']
   const canDelete = !tab && !!id && deletableAgents.includes(item.agent)
   const forkable = !!id && state.agents[item.agent] === true &&
@@ -74,6 +75,11 @@ function Popup({ workspace, state, menu }) {
       return
     }
     if (code === 'fork' && !forkable) return setError(id ? '分叉需要已安装的 CLI 和支持此操作的宿主' : noId)
+    if (code === 'export') {
+      if (!canExport) return setError('终端标签不支持导出')
+      try { await workspace.exportSession(item); close(false) } catch (err) { setError(err.message); setView('main') }
+      return
+    }
     if (code === 'delete') return setView('delete')
     if (code === 'delete-confirm') {
       try {
@@ -163,6 +169,7 @@ function Popup({ workspace, state, menu }) {
       {row('fork', GitFork, '分叉会话', 'F', !forkable && (id ? 'CLI 或宿主不支持分叉' : noId))}
       <hr/>
       {row('copy', Copy, '复制 Session ID', '', !id && noId)}
+      {row('export', Download, '导出为 Markdown', '', tab ? '终端标签不支持导出' : !canExport && noId)}
       {row('apps', SquareArrowOutUpRight, '在应用中打开')}
       <hr/>
       {row('archive', flags.archived ? ArchiveRestore : Archive, flags.archived ? '恢复会话' : '归档会话', 'A')}

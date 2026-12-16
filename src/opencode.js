@@ -165,3 +165,43 @@ export async function deleteSqliteSession(path, sessionId, agent = 'opencode') {
   }
   return { deleted: true }
 }
+
+
+/** Search text parts in a SQLite session store, newest sessions first. */
+export function searchSqlite(path, terms, limit = 80) {
+  if (!Array.isArray(terms) || !terms.length || !existsSync(path)) return []
+  const db = openDatabase(path)
+  if (!db) return []
+  try {
+    const escapeLike = value => String(value).toLowerCase().replace(/[\\%_]/g, '\\$&')
+    const clauses = terms.map(() => "(lower(coalesce(s.title, '')) LIKE ? ESCAPE '\\' OR lower(json_extract(p.data, '$.text')) LIKE ? ESCAPE '\\')").join(' AND ')
+    const params = []
+    for (const term of terms) {
+      const pattern = '%' + escapeLike(term) + '%'
+      params.push(pattern, pattern)
+    }
+    const rows = db.prepare(
+      'SELECT s.id AS session_id, s.title, s.directory, s.time_updated, p.data AS part ' +
+      'FROM part p JOIN message m ON p.message_id = m.id JOIN session s ON m.session_id = s.id ' +
+      "WHERE s.parent_id IS NULL AND json_extract(p.data, '$.type') = 'text' AND " + clauses +
+      ' ORDER BY s.time_updated DESC LIMIT ?'
+    ).all(...params, Math.max(1, limit) * 12)
+    const sessions = new Map()
+    for (const row of rows) {
+      const part = parseJson(row.part)
+      if (!part || typeof part.text !== 'string' || !part.text.trim()) continue
+      const id = String(row.session_id)
+      if (!sessions.has(id)) sessions.set(id, {
+        id, title: String(row.title || ''), cwd: row.directory ? String(row.directory) : '',
+        updatedAt: Number(row.time_updated) || 0, messages: [],
+      })
+      sessions.get(id).messages.push({ role: 'assistant', text: part.text.trim() })
+      if (sessions.size >= limit && sessions.size > limit) break
+    }
+    return [...sessions.values()].slice(0, limit)
+  } catch {
+    return []
+  } finally {
+    try { db.close() } catch { /* already closed */ }
+  }
+}

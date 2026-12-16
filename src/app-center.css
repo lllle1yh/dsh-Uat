@@ -79,3 +79,13 @@
   .ah-app-center .ah-library-nav button { padding-inline:5px }
   .ah-app-actions { flex-wrap:wrap; max-width:100% }
 }
+
+.ah-plugin-update { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:7px 20px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
+.ah-plugin-update[data-update=true] { background:var(--wash); color:var(--ink); }
+.ah-plugin-update-text { flex:1 1 150px; min-width:0; overflow-wrap:anywhere; }
+.ah-plugin-update-text strong { color:var(--blue); }
+.ah-plugin-update code { font:11px/1.4 Consolas, monospace; padding:3px 6px; border:1px solid var(--line); border-radius:5px; background:var(--bg); color:var(--ink); max-width:100%; overflow-wrap:anywhere; }
+.ah-plugin-update button, .ah-plugin-update a { display:inline-flex; align-items:center; gap:4px; flex:none; padding:4px 7px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; font-size:12px; }
+.ah-plugin-update[data-update=true] button { background:var(--blue); border-color:var(--blue); color:#fff; }
+.ah-plugin-update button:disabled { opacity:.5; cursor:default; }
+.ah-plugin-update a { color:var(--blue); border:0; background:none; }
