@@ -73,10 +73,22 @@ function useNativeViewLabel() {
   useEffect(() => {
     let frame = 0
     const sync = () => { frame = 0; const next = nativeActiveLabel(); setLabel(prev => prev === next ? prev : next) }
+    const relevant = records => records.some(record => {
+      const target = record.target
+      if (record.type === 'attributes') return target.nodeType === 1 && Boolean(target.closest?.('[data-conversation-tabs]'))
+      if (target.nodeType === 1 && target.closest?.('[data-conversation-tabs]')) return true
+      for (const node of [...record.addedNodes, ...record.removedNodes]) {
+        if (node.nodeType !== 1) continue
+        if (node.matches?.('[data-conversation-tabs]') || node.querySelector?.('[data-conversation-tabs]')) return true
+      }
+      return false
+    })
     sync()
-    const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(sync) })
+    const observer = new MutationObserver(records => {
+      if (!frame && relevant(records)) frame = requestAnimationFrame(sync)
+    })
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected'] })
-    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+    return () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame) }
   }, [])
   return label
 }
@@ -115,9 +127,19 @@ function ChatTerminalPortal({ workspace }) {
       setHost(current => current === mount ? current : mount)
     }
     sync()
-    const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(sync) })
+    const relevant = records => !mount.isConnected || records.some(record => {
+      const target = record.target
+      if (target === mount || mount.contains(target)) return false
+      if (target.nodeType === 1 && target.closest?.('.ah-root, .xterm')) return false
+      for (const node of [...record.addedNodes, ...record.removedNodes]) {
+        if (node === mount) return true
+        if (node.nodeType === 1 && (node.matches?.('[data-conversation-content]') || node.querySelector?.('[data-conversation-content]'))) return true
+      }
+      return false
+    })
+    const observer = new MutationObserver(records => { if (!frame && relevant(records)) frame = requestAnimationFrame(sync) })
     observer.observe(document.body, { subtree: true, childList: true })
-    return () => { observer.disconnect(); cancelAnimationFrame(frame); mount.remove(); setHost(null) }
+    return () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame); mount.remove(); setHost(null) }
   }, [show])
   if (!show || !host) return null
   return createPortal(<Panel workspace={workspace}/>, host)
@@ -217,8 +239,21 @@ function UnifiedTabsPortal({ workspace }) {
       if (frame) return
       frame = requestAnimationFrame(() => { frame = 0; sync() })
     }
+    const relevant = records => {
+      if (!mount.isConnected) return true
+      return records.some(record => {
+        const target = record.target
+        if (target === mount || mount.contains(target)) return false
+        if (target.nodeType === 1 && target.closest?.('.ah-root, .xterm')) return false
+        for (const node of [...record.addedNodes, ...record.removedNodes]) {
+          if (node === mount) return true
+          if (node.nodeType === 1 && (node.matches?.('[data-conversation-tabs]') || node.querySelector?.('[data-conversation-tabs]'))) return true
+        }
+        return false
+      })
+    }
     sync()
-    const observer = new MutationObserver(schedule)
+    const observer = new MutationObserver(records => { if (relevant(records)) schedule() })
     observer.observe(document.body, { subtree: true, childList: true })
     return () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame); mount.remove(); setHost(null) }
   }, [])

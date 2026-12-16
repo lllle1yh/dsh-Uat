@@ -1,5 +1,6 @@
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { WebglAddon } from '@xterm/addon-webgl'
 import { connect } from './connection.js'
 import { normalizeTheme, resolveTheme, isLightColor, oscColor } from './terminal-theme.js'
 
@@ -48,6 +49,7 @@ export function createTerminal(tab, options = {}, update = () => {}) {
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
+  let webgl = null
   let connection, frame, opened = false, disposed = false
   let key229 = false, forwarded = false
   const onKey = event => {
@@ -157,6 +159,17 @@ export function createTerminal(tab, options = {}, update = () => {}) {
       term.open(element)
       opened = true
       applyTheme()
+      try {
+        const addon = new WebglAddon()
+        addon.onContextLoss(() => {
+          try { addon.dispose() } catch { /* ignore */ }
+          if (webgl === addon) webgl = null
+        })
+        term.loadAddon(addon)
+        webgl = addon
+      } catch {
+        webgl = null
+      }
     }
     const dimensions = fit.proposeDimensions()
     if (!dimensions) return
