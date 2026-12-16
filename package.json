@@ -11,6 +11,17 @@
     "access": "public"
   },
   "description": "Unified Agent Terminal (dsh-Uat) brings local CLI agents and their sessions into DeepSeek Harness conversation tabs.",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "cordis",
+    "terminal",
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "opencode"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lllle1yh/dsh-Uat.git"

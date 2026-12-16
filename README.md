@@ -14,21 +14,21 @@
 [+] Unified Agent Terminal
 ```
 
-dsh-Uat 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的插件，把本机 CLI 智能体接入 DSH 会话页：顶部保留 DSH 原生的「对话 / 轨迹 / 智能体」视图标签，下方一栏统一管理 DSH 会话与各智能体会话标签，终端直接嵌入对话页；「智能体」视图则是管理、检测与安装 CLI 的页面。
+**dsh-Uat** 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的插件，把本机 Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code 等 CLI 智能体接入 DSH 会话页。顶部保留 DSH 原生的「对话 / 轨迹 / 智能体」视图标签，下方统一管理会话标签和内嵌终端；「智能体」视图用来管理、检测与安装 CLI。
 
-## 特性
+## 功能
 
-- **原生融合**：顶部保留 DSH 的「对话 / 轨迹 / 智能体」标签；会话标签栏位于对话页内，点击左侧项目里的智能体会话即可打开内嵌终端。
-- **多智能体终端**：支持 Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code、GitHub Copilot CLI、Amp（以及自定义命令），在同一个 DSH 窗口内切换。
-- **历史与续聊**：读取各 CLI 的本机会话历史，在原始项目目录续聊或分叉；支持置顶、重命名、归档、删除和多选批量操作。
-- **重启恢复**：重启 DSH 后恢复上次标签，自动续聊上次激活的会话，其余标签按需点击恢复；原项目目录被删除时会自动重建。
-- **终端体验**：WebGL 渲染、跟随 DSH 明暗或自定义 ANSI 主题、字号调整、`Ctrl+V` 粘贴图片/拖图插入路径、聚焦终端时暂停 DSH 快捷键。
-- **智能体管理**：自动检测本机 CLI（含最新 Windows 注册表 `PATH`），支持 npm / WinGet 安装更新、自定义命令、按智能体筛选会话。
-- **服务商配置**：Claude Code、Codex、OpenCode、Pi、Qwen Code 支持「使用原有登录」或本地服务商配置；Claude Code、Codex 还支持读取 CC Switch。支持获取模型列表与连接测试。
+- **原生融合**：顶部保留 DSH 的「对话 / 轨迹 / 智能体」标签；点击左侧项目里的智能体会话，会在「对话」页内直接打开终端，第二栏统一显示 DSH 对话与各智能体会话标签。
+- **多智能体终端**：支持 Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code、GitHub Copilot CLI、Amp 以及自定义命令。
+- **历史会话**：读取各 CLI 的本机会话记录，在原始项目目录续聊或分叉；支持置顶、重命名、标为未读、归档、删除和多选批量操作。
+- **重启恢复**：重启 DSH 后恢复上次的标签；自动续聊上次激活的会话，其余标签显示为「待恢复」，点击后再启动。原项目目录不存在时会自动重建。
+- **终端体验**：WebGL 渲染（失败回退 DOM）、跟随 DSH 明暗或自定义 ANSI 配色、字号调整、`Ctrl+V` 粘贴图片/拖图插入路径、OSC 颜色查询、聚焦终端时暂停 DSH 原生快捷键。
+- **智能体管理**：自动检测本机已安装 CLI（合并最新 Windows 注册表 `PATH`），支持 npm / WinGet 安装更新、自定义命令和按智能体筛选历史会话。
+- **服务商配置**：Claude Code、Codex、OpenCode、Pi、Qwen Code 支持「使用原有登录」或本地服务商配置；Claude Code、Codex 还支持读取本机 CC Switch。支持获取模型列表、连接测试与常用服务商模板。
 
 ## 安装
 
-**环境要求**：Windows 10/11 x64、DeepSeek Harness 桌面端（Web profile 也可）、带 npm 的 Node.js 24（仅在重新构建时需要）。
+**环境要求**：Windows 10/11 x64、DeepSeek Harness 桌面端（Web profile 也可）、带 npm 的 Node.js 24。
 
 ### 从 npm 安装（推荐）
 
@@ -42,42 +42,57 @@ dsh plugin --profile web add dsh-uat
 dsh plugin --profile web add github:lllle1yh/dsh-Uat
 ```
 
-安装后重启 DSH。之后可在顶部「智能体」标签页或右下角「管理智能体」检测、安装并启动 CLI。
+> 桌面端使用的 `desktop` profile 由 DSH 桌面应用独占管理，请在 DSH 的插件管理界面中添加 `dsh-uat`（或本仓库地址），启用后重启 DSH。
+
+安装完成后重启 DSH。之后可以在顶部「智能体」标签页，或右下角「管理智能体」中检测、安装并启动 CLI。
 
 常用维护命令：
 
 ```powershell
-# 更新插件
+# 更新（npm 安装）
 dsh plugin --profile web update dsh-uat
 
-# 卸载插件
+# 卸载
 dsh plugin --profile web remove dsh-uat
 ```
 
-> 桌面端使用的 `desktop` profile 由 DSH 桌面应用独占管理，请通过应用内的插件入口添加本仓库或 npm 包后重启。
-
 ### 离线安装包
 
-`npm run verify:package` 会在 `output/packages/` 生成 `dsh-Uat-Windows.zip`。解压后在目录内运行 `node .\install.mjs` 可离线安装到当前用户的 `DSH_HOME`（默认 `~/.dsh`）；安装器会备份原配置并保留已有插件。
+`npm run verify:package` 会生成 `output/packages/dsh-Uat-Windows.zip`（GitHub Release 也会提供）。解压后运行 `node .\install.mjs` 即可离线安装到当前用户的 `DSH_HOME`（默认 `~/.dsh`）；安装器会备份原配置并保留已有插件。
 
-## 使用
+## 使用指南
 
-1. 打开 DSH 会话页，顶部选择「智能体」进入管理/启动页。
-2. 选择项目目录并点击智能体卡片启动新会话；也可以展开「最近会话」，在原始项目目录续聊历史会话。
-3. 启动后自动回到「对话」视图，下方标签栏显示所有 DSH/智能体会话，终端直接嵌入对话区。
-4. 在左侧会话行、最近会话或终端标签上右键，可置顶、重命名、标为未读、分叉、归档或删除。
+### 1. 启动或继续会话
 
-### 管理智能体
+1. 打开 DSH 会话页，顶部切到「智能体」标签。
+2. 选择项目目录，点击智能体卡片即可在项目目录启动新会话；也可以展开「最近会话」，点击历史记录在原目录续聊。
+3. 启动后自动回到「对话」视图：顶部是 DSH 原生「对话 / 轨迹 / 智能体」标签，下方一栏是 DSH 对话与终端会话标签，终端嵌在对话区。
+4. 点击「+」回到智能体管理/启动页；点击标签上的「×」关闭终端。
+
+### 2. 管理智能体
 
 | 操作 | 说明 |
 | --- | --- |
 | 检测本机 CLI | 打开「管理智能体」后自动检查，或点右上角刷新；展开条目可查看路径与版本 |
-| 安装 / 更新 CLI | 在列表中点击安装或更新；支持 npm 时可选择安装目录，可设置每 6 小时检查与自动更新 |
+| 安装 / 更新 CLI | 点击安装或更新；支持 npm 时可选择安装目录，可设置每 6 小时检查与自动更新 |
 | 自定义工具 | 点「＋ 自定义」，填写名称、命令或绝对路径、可选参数；配置保存在本机，移除条目不会卸载程序 |
-| 切换服务商 | Claude Code、Codex、OpenCode、Pi、Qwen Code 可选择「使用原有登录」、本地配置（Claude Code、Codex 另支持 CC Switch）；编辑时可获取模型列表，列表行可测试连接/获取模型；修改只影响之后新启动的进程 |
-| 会话管理 | 右键会话可置顶、重命名、归档、删除（支持全部已接入历史的智能体）；启动页「最近会话」支持多选批量归档 / 置顶 / 删除 |
+| 切换服务商 | Claude Code、Codex、OpenCode、Pi、Qwen Code 可选择「使用原有登录」或本地配置（Claude Code、Codex 另支持 CC Switch）；修改只影响之后新启动的进程 |
+| 会话管理 | 右键会话可置顶、重命名、归档、删除；启动页「最近会话」支持多选批量归档 / 置顶 / 删除 |
 
-热门智能体目录随版本内置；自定义命令示例：名称 `My Agent`，命令 `my-agent` 或完整路径，参数 `--model demo`。不要把密钥写在参数里。npm 安装会优先使用你配置的 HTTPS 源，失败时自动回退官方源或 npmmirror，不修改全局 npm 配置。
+自定义命令示例：名称 `My Agent`，命令 `my-agent` 或完整路径，参数 `--model demo`。不要把密钥写在参数里。npm 安装会优先使用你配置的 HTTPS 源，失败时自动回退官方源或 npmmirror，不修改全局 npm 配置。热门智能体目录随版本内置，不依赖在线排行榜。
+
+### 3. 服务商配置
+
+- 选择「使用原有登录」沿用 CLI 自身配置；也可以添加、编辑、删除本插件的本地服务商配置。
+- 添加时可选择 Anthropic / OpenAI / DeepSeek / Kimi Code / 智谱 GLM / Qwen Code / 本地网关模板，填写接口地址和 API Key 后点击「获取模型」。
+- 配置列表行可测试连接并获取模型（显示延迟与数量，5 分钟内缓存）；编辑已有配置时留空 API Key 可复用已保存的密钥。
+- 密钥由当前 Windows 用户加密保存，不会返回渲染页面或写入日志。CC Switch 配置只读，不会修改原数据库。
+
+### 4. 重启恢复
+
+- 重启 DSH 后只自动启动上次激活的标签，恢复时状态栏会提示「已恢复上次会话（DSH 重启前的进程已停止）」。
+- 其余标签以待恢复占位显示，点击标签时再启动并续聊，避免一次性拉起所有进程。
+- 运行中的进程本身会随 DSH 退出停止，恢复的是标签和 CLI 会话上下文。
 
 ## 支持的智能体
 
@@ -100,8 +115,25 @@ dsh plugin --profile web remove dsh-uat
 
 - 本机插件数据位于 `~/.dsh/dsh-uat`（服务商配置、自定义智能体、回收站、粘贴图片）。
 - 浏览器 localStorage 前缀 `dsh-uat:` 保存打开的标签、字体、终端主题、快捷智能体、收藏等。
-- 旧版 `@local/dsh-agent-hangar` 的数据目录、安装标记和 localStorage 记录会在首次启动时自动迁移。
-- 密钥由当前 Windows 用户加密保存；不会发送到渲染页面或写入日志。
+- 旧版数据目录、安装标记和 localStorage 记录会在首次启动时自动迁移；旧包注册会由安装器清理。
+- 会话删除会把文件移到 `~/.dsh/dsh-uat/trash`（SQLite 会话删除前先备份数据库）；粘贴图片保存到 `~/.dsh/dsh-uat/images`。
+
+## 常见问题
+
+**为什么打开历史会话提示工作目录不存在？**  
+原项目目录被删除时，插件会自动重建空目录再启动 CLI，以便按原路径恢复会话；如果父目录不可用或磁盘断开则会报错。
+
+**为什么重启后终端看起来像被中断了？**  
+DSH 退出时 PTY 进程会停止，插件会用会话 ID 启动新进程续聊，因此界面会显示已恢复提示；这不是异常中断。
+
+**终端滚动卡顿？**  
+插件默认启用 WebGL 渲染，并在 WebGL 上下文丢失时回退 DOM 渲染；如仍卡顿可反馈显卡/远程桌面环境。
+
+**Amp 为什么没有历史？**  
+Amp 当前以服务端存储为准，本地 `~/.local/share/amp/threads/*.json` 只有旧版本地缓存；没有缓存时只支持启动终端。
+
+**支持哪些服务商管理？**  
+目前 Claude Code、Codex、OpenCode、Pi、Qwen Code 支持服务商配置；其余 CLI 使用各自的登录与配置。
 
 ## 开发
 
@@ -113,11 +145,14 @@ npm test
 npm run build
 ```
 
-- `npm run verify:package`：构建客户端、生成离线包（`output/packages/dsh-Uat-Windows.zip`）并在临时 DSH 配置中验证安装、重复注册和命令发现。
-- `npm run build`：生成 DSH 加载的 `client.js`（已入库，修改前端源码后需要重新构建并提交）。
+- `npm run verify:package`：构建客户端、生成离线包并在临时 DSH 配置中验证离线安装、重复注册和命令发现。
+- `npm run build`：生成 DSH 加载的 `client.js`（已入库，修改前端源码后需重新构建并提交）。
 - `node build.mjs --preview` 后运行 `node tests/preview.mjs --isolated`：隔离预览，不覆盖正在加载的客户端。
-- 包名 `dsh-uat`，DSH 插件 ID `dsh-uat`，API/WS 路径 `/dsh-uat/*`。
+- 包名 `dsh-uat`，DSH 插件 ID `dsh-uat`，API/WS 路径 `/dsh-uat/*`；`client.js` 需与源码保持同步（CI 会检查）。
+- 部分测试与预览依赖 `node-pty`；若本机没有可从 DSH 获取的该模块，可执行 `npm install --no-save --package-lock=false node-pty@1.2.0-beta.15`。
 
-部分测试与预览依赖 `node-pty`；若本机没有可从 DSH 获取的该模块，可在开发目录执行 `npm install --no-save --package-lock=false node-pty@1.2.0-beta.15`。
+更多说明见 [使用指南](docs/DETAIL.md)、[会话菜单](docs/session-menu.md)。问题反馈请到 [GitHub Issues](https://github.com/lllle1yh/dsh-Uat/issues)。
 
-更多说明见 [使用指南](docs/DETAIL.md)、[会话菜单](docs/session-menu.md)。
+## License
+
+[MIT](LICENSE)
