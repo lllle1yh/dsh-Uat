@@ -157,7 +157,8 @@
 .ah-root [role=alert] { color:var(--red); overflow-wrap:anywhere }
 .ah-live { display:flex; flex-direction:column; height:100% }
 .ah-console { position:absolute; inset:10px 6px 5px 14px; background:var(--bg); color:var(--ink); overflow:hidden; text-align:left }
-.ah-host .xterm { height:100%; padding:0; letter-spacing:0; user-select:text }
+.ah-host .xterm { height:100%; padding:0; letter-spacing:0; user-select:text; background-color:var(--ah-term-bg,transparent) }
+.ah-host .xterm .xterm-viewport { background-color:var(--ah-term-bg,var(--bg)) !important }
 .ah-host .xterm :focus { outline:0 }
 .ah-status { height:33px; flex:none; border-top:1px solid var(--line); gap:7px; padding:0 10px 0 16px; color:var(--muted); font-size:11px; white-space:nowrap }
 .ah-status .ah-tool { height:23px; width:24px }

@@ -77,6 +77,16 @@ export function createTerminal(tab, options = {}, update = () => {}) {
     const css = getComputedStyle(element)
     return resolveTheme(themePreference, { background: css.backgroundColor, color: css.color })
   }
+  function applyTheme() {
+    const colors = currentTheme()
+    if (!opened) return colors
+    term.options.theme = colors
+    if (term.element) {
+      term.element.style.setProperty('--ah-term-bg', colors.background || '')
+      term.element.style.setProperty('--ah-term-fg', colors.foreground || '')
+    }
+    return colors
+  }
   async function pasteImages(files) {
     if (!files.length) return
     if (typeof saveImage !== 'function') {
@@ -141,6 +151,7 @@ export function createTerminal(tab, options = {}, update = () => {}) {
       term.options.theme = currentTheme()
       term.open(element)
       opened = true
+      applyTheme()
     }
     const dimensions = fit.proposeDimensions()
     if (!dimensions) return
@@ -176,7 +187,7 @@ export function createTerminal(tab, options = {}, update = () => {}) {
   }
   const observer = new ResizeObserver(schedule)
   const colors = new MutationObserver(() => {
-    if (opened && element.isConnected) term.options.theme = currentTheme()
+    if (opened && element.isConnected) applyTheme()
   })
   function detach() {
     observer.disconnect()
@@ -191,7 +202,7 @@ export function createTerminal(tab, options = {}, update = () => {}) {
       host.appendChild(element)
       observer.observe(element)
       colors.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
-      if (opened) term.options.theme = currentTheme()
+      if (opened) applyTheme()
       resize()
       if (opened) term.focus()
       document.fonts.ready.then(() => { if (!disposed && element.isConnected) schedule() })
@@ -201,7 +212,7 @@ export function createTerminal(tab, options = {}, update = () => {}) {
     setFont(size) { term.options.fontSize = size; schedule() },
     setTheme(preference) {
       themePreference = normalizeTheme(preference)
-      if (opened) term.options.theme = currentTheme()
+      if (opened) applyTheme()
     },
     dispose() {
       disposed = true

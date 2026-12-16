@@ -251,7 +251,23 @@ function Panel({ workspace, manager = false }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
   const appsVisible = useSyncExternalStore(workspace.apps.subscribe, () => workspace.apps.snapshot().visible)
   const active = manager ? null : state.tabs.find(tab => tab.id === state.active)
+  const rootRef = useRef(null)
   const [drawer, setDrawer] = useState(false)
+  // Keep image/file drags inside dsh-Uat from activating DSH's composer drop overlay.
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const stop = event => {
+      const types = event.dataTransfer?.types
+      if (!types || !Array.from(types).includes('Files')) return
+      event.stopPropagation()
+      if (event.type === 'dragover' || event.type === 'drop') event.preventDefault()
+      if (event.type === 'dragover' && !event.target?.closest?.('.ah-console')) event.dataTransfer.dropEffect = 'none'
+    }
+    const types = ['dragenter', 'dragover', 'dragleave', 'drop']
+    for (const type of types) el.addEventListener(type, stop)
+    return () => { for (const type of types) el.removeEventListener(type, stop) }
+  }, [])
   useEffect(() => { setDrawer(false) }, [state.active])
   useEffect(() => { if (!active || drawer) workspace.refresh() }, [workspace, active, drawer])
   useLayoutEffect(() => {
@@ -259,7 +275,7 @@ function Panel({ workspace, manager = false }) {
   }, [state.active, drawer, workspace])
   const open = (...args) => { setDrawer(false); workspace.open(...args) }
   const listVisible = !active || drawer
-  return <div className="ah-root" data-agent-hangar-view="">
+  return <div ref={rootRef} className="ah-root" data-agent-hangar-view="">
     <div className="ah-body">
       {active?.desktop ? <>
         <div className="ah-desktop-toolbar">
