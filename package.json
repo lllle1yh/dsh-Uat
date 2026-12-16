@@ -1,8 +1,15 @@
 {
-  "name": "@local/dsh-uat",
+  "name": "dsh-uat",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
   "description": "Unified Agent Terminal (dsh-Uat) brings local CLI agents and their sessions into DeepSeek Harness conversation tabs.",
   "repository": {
     "type": "git",

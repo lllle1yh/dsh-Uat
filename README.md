@@ -14,49 +14,60 @@
 [+] Unified Agent Terminal
 ```
 
-dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入 DSH 会话页：顶部保留 DSH 原生的「对话 / 轨迹 / 智能体」视图标签，下方一栏统一管理 DSH 会话与各智能体会话标签，终端直接嵌入对话页；「智能体」视图则是管理、检测与安装 CLI 的页面。
+dsh-Uat 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的插件，把本机 CLI 智能体接入 DSH 会话页：顶部保留 DSH 原生的「对话 / 轨迹 / 智能体」视图标签，下方一栏统一管理 DSH 会话与各智能体会话标签，终端直接嵌入对话页；「智能体」视图则是管理、检测与安装 CLI 的页面。
 
-## 功能
+## 特性
 
-- 在一个 DSH 窗口内切换 Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code 等本地 CLI 终端。
-- 支持读取本机历史会话，并在原始项目目录续聊或分叉；支持置顶、重命名、归档、删除（移到 `~/.dsh/dsh-uat/trash`）以及多选批量操作。
-- 重启 DSH 后自动恢复上次打开的终端标签，并用会话 ID 继续原对话；新启动会话也会自动记录会话 ID。
-- 终端支持主题跟随 DSH 明暗或自定义 ANSI 配色、字号调整、`Ctrl+V` 粘贴图片并插入路径。
-- 「智能体」管理页自动检测本机已安装的 CLI（扫描 `PATH` 与插件托管目录），支持 npm / WinGet 安装更新、自定义命令以及按智能体筛选历史会话。
-- Claude Code、Codex、OpenCode、Pi、Qwen Code 可在启动时选择「使用原有登录」或插件管理的服务商配置（Claude Code、Codex 另支持读取 CC Switch）；其他 CLI 使用各自的登录与配置。
+- **原生融合**：顶部保留 DSH 的「对话 / 轨迹 / 智能体」标签；会话标签栏位于对话页内，点击左侧项目里的智能体会话即可打开内嵌终端。
+- **多智能体终端**：支持 Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code、GitHub Copilot CLI、Amp（以及自定义命令），在同一个 DSH 窗口内切换。
+- **历史与续聊**：读取各 CLI 的本机会话历史，在原始项目目录续聊或分叉；支持置顶、重命名、归档、删除和多选批量操作。
+- **重启恢复**：重启 DSH 后恢复上次标签，自动续聊上次激活的会话，其余标签按需点击恢复；原项目目录被删除时会自动重建。
+- **终端体验**：WebGL 渲染、跟随 DSH 明暗或自定义 ANSI 主题、字号调整、`Ctrl+V` 粘贴图片/拖图插入路径、聚焦终端时暂停 DSH 快捷键。
+- **智能体管理**：自动检测本机 CLI（含最新 Windows 注册表 `PATH`），支持 npm / WinGet 安装更新、自定义命令、按智能体筛选会话。
+- **服务商配置**：Claude Code、Codex、OpenCode、Pi、Qwen Code 支持「使用原有登录」或本地服务商配置；Claude Code、Codex 还支持读取 CC Switch。支持获取模型列表与连接测试。
 
 ## 安装
 
 **环境要求**：Windows 10/11 x64、DeepSeek Harness 桌面端（Web profile 也可）、带 npm 的 Node.js 24（仅在重新构建时需要）。
 
-### 在 DSH 中安装
-
-打开 DSH 的插件管理页面，选择添加插件，填入本仓库地址 `https://github.com/lllle1yh/dsh-Uat`（或本地仓库路径），启用 **dsh-Uat** 后重启 DSH。桌面端使用的 `desktop` profile 由 DSH 桌面应用独占管理，请通过应用内的插件入口操作。
-
-### 命令行安装
+### 从 npm 安装（推荐）
 
 ```powershell
-# 从 GitHub 安装（这里以 web profile 为例，换成你的 profile 名）
+dsh plugin --profile web add dsh-uat
+```
+
+### 从 GitHub 安装
+
+```powershell
 dsh plugin --profile web add github:lllle1yh/dsh-Uat
 ```
 
-安装完成后重启 DSH。之后可在顶部「智能体」标签页或右下角「管理智能体」检测、安装并启动 CLI。
+安装后重启 DSH。之后可在顶部「智能体」标签页或右下角「管理智能体」检测、安装并启动 CLI。
 
 常用维护命令：
 
 ```powershell
 # 更新插件
-dsh plugin --profile web update github:lllle1yh/dsh-Uat
+dsh plugin --profile web update dsh-uat
 
 # 卸载插件
-dsh plugin --profile web remove @local/dsh-uat
+dsh plugin --profile web remove dsh-uat
 ```
+
+> 桌面端使用的 `desktop` profile 由 DSH 桌面应用独占管理，请通过应用内的插件入口添加本仓库或 npm 包后重启。
 
 ### 离线安装包
 
 `npm run verify:package` 会在 `output/packages/` 生成 `dsh-Uat-Windows.zip`。解压后在目录内运行 `node .\install.mjs` 可离线安装到当前用户的 `DSH_HOME`（默认 `~/.dsh`）；安装器会备份原配置并保留已有插件。
 
-## 管理智能体
+## 使用
+
+1. 打开 DSH 会话页，顶部选择「智能体」进入管理/启动页。
+2. 选择项目目录并点击智能体卡片启动新会话；也可以展开「最近会话」，在原始项目目录续聊历史会话。
+3. 启动后自动回到「对话」视图，下方标签栏显示所有 DSH/智能体会话，终端直接嵌入对话区。
+4. 在左侧会话行、最近会话或终端标签上右键，可置顶、重命名、标为未读、分叉、归档或删除。
+
+### 管理智能体
 
 | 操作 | 说明 |
 | --- | --- |
@@ -85,6 +96,13 @@ dsh plugin --profile web remove @local/dsh-uat
 
 智能体自身负责登录、模型、工具调用与审批；插件不代理模型请求。能检测到命令不代表已经登录。OpenCode 在设置了 `XDG_DATA_HOME` 时以该变量为准。
 
+## 数据
+
+- 本机插件数据位于 `~/.dsh/dsh-uat`（服务商配置、自定义智能体、回收站、粘贴图片）。
+- 浏览器 localStorage 前缀 `dsh-uat:` 保存打开的标签、字体、终端主题、快捷智能体、收藏等。
+- 旧版 `@local/dsh-agent-hangar` 的数据目录、安装标记和 localStorage 记录会在首次启动时自动迁移。
+- 密钥由当前 Windows 用户加密保存；不会发送到渲染页面或写入日志。
+
 ## 开发
 
 ```powershell
@@ -96,10 +114,10 @@ npm run build
 ```
 
 - `npm run verify:package`：构建客户端、生成离线包（`output/packages/dsh-Uat-Windows.zip`）并在临时 DSH 配置中验证安装、重复注册和命令发现。
-- `npm run build`：生成 DSH 加载的 `client.js`（该文件不入库）。
+- `npm run build`：生成 DSH 加载的 `client.js`（已入库，修改前端源码后需要重新构建并提交）。
 - `node build.mjs --preview` 后运行 `node tests/preview.mjs --isolated`：隔离预览，不覆盖正在加载的客户端。
-- 内部包名已统一为 `@local/dsh-uat`（DSH 插件 ID `dsh-uat`、API 路径 `/dsh-uat/*`、数据目录 `~/.dsh/dsh-uat`）；旧版 `@local/dsh-agent-hangar` 的本地数据目录和 localStorage 记录会在首次启动时自动迁移。
+- 包名 `dsh-uat`，DSH 插件 ID `dsh-uat`，API/WS 路径 `/dsh-uat/*`。
 
-部分测试与预览依赖 `node-pty`；若本机没有可从 DSH 获取的该模块，可在开发目录执行 `npm install --no-save --package-lock=false node-pty@1.2.0-beta.15`。源码 ZIP 不含 `client.js`，直接安装请使用上方脚本或离线包。
+部分测试与预览依赖 `node-pty`；若本机没有可从 DSH 获取的该模块，可在开发目录执行 `npm install --no-save --package-lock=false node-pty@1.2.0-beta.15`。
 
 更多说明见 [使用指南](docs/DETAIL.md)、[会话菜单](docs/session-menu.md)。

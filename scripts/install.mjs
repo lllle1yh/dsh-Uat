@@ -3,10 +3,10 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
   renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-const id = '@local/dsh-uat'
+const id = 'dsh-uat'
 const base = resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
 const profile = join(base, 'profiles', 'desktop')
 const manifest = join(profile, 'package.json')
@@ -24,8 +24,10 @@ if (!Array.isArray(bundles)) throw Error('无法识别桌面配置，未进行�
 const old = config.dependencies?.[id]
 const existing = lstatSync(link, {throwIfNoEntry:false})
 const previous = existing?.isSymbolicLink() ? realpathSync(link) : null
+let destRoot = previous
+if (previous) for (let i = 0; i < id.split('/').length + 1; i++) destRoot = dirname(destRoot)
 const owned = previous && old === 'link:' + previous.replaceAll('\\', '/') &&
-  dirname(dirname(dirname(dirname(previous)))) === storage && existsSync(join(dirname(dirname(dirname(previous))), '.dsh-uat'))
+  !relative(storage, destRoot).startsWith('..') && existsSync(join(destRoot, '.dsh-uat'))
 if ((old || existing || bundles.includes(id)) && !owned) {
   throw Error('已有开发链接或其他安装，请先移除旧版 dsh-Uat 注册。未改动现有配置。')
 }
@@ -47,10 +49,11 @@ try {
   writeFileSync(join(dest, '.dsh-uat'), nonce)
   config.dependencies ??= {}
   // Remove the pre-rename package registration so only dsh-uat is loaded.
-  const legacyId = ['@local', ['dsh', 'agent', 'hangar'].join('-')].join('/')
-  delete config.dependencies[legacyId]
-  const legacyIndex = bundles.indexOf(legacyId)
-  if (legacyIndex >= 0) bundles.splice(legacyIndex, 1)
+  for (const legacyId of ['@local/dsh-uat', ['@local', ['dsh', 'agent', 'hangar'].join('-')].join('/')]) {
+    delete config.dependencies[legacyId]
+    const legacyIndex = bundles.indexOf(legacyId)
+    if (legacyIndex >= 0) bundles.splice(legacyIndex, 1)
+  }
   config.dependencies[id] = 'link:' + pkg.replaceAll('\\', '/')
   if (!bundles.includes(id)) bundles.push(id)
   writeFileSync(backup, raw, {flag:'wx'})

@@ -15,7 +15,7 @@ const run = (args, dir, env = process.env) => execFileSync(process.execPath, [np
 })
 mkdirSync(dest, {recursive:true})
 const { default: pkg } = await import('../package.json', { with: { type:'json' } })
-const archive = join(dest, pkg.name.slice(1).replace('/','-') + '-' + pkg.version + '.tgz')
+const archive = join(dest, pkg.name.replace(/^@/, '').replace('/','-') + '-' + pkg.version + '.tgz')
 run(['pack','--silent','--pack-destination',dest],cwd)
 assert.ok(existsSync(archive))
 copyFileSync(archive,join(dest,'dsh-Uat.tgz'))
@@ -58,7 +58,7 @@ try {
     import { EventEmitter } from 'node:events'
     assert.equal(homedir(),process.cwd())
     const req=createRequire(join(process.cwd(),'probe.cjs'))
-    const root=dirname(req.resolve('@local/dsh-uat'))
+    const root=dirname(req.resolve('dsh-uat'))
     for(const file of ['client.js','icon.svg','cordis.patch.yml','locale/zh.json'])
       assert.ok(existsSync(join(root,file)),file)
     const {apply}=await import(pathToFileURL(join(root,'index.js')))
