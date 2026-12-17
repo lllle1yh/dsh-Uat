@@ -31,7 +31,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { createHash, randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { listProfiles, profileOptions } from './src/cc-switch.js'
-import { providers, changeProvider, localOptions, listModels } from './src/providers.js'
+import { providers, changeProvider, localOptions, listModels, probeProviders, providerBalance, nativeAuthStatus, exportProviderMetadata, importProviderMetadata } from './src/providers.js'
+import { usageStats } from './src/usage-stats.js'
 import { createSoftwareManager, softwareCliDir } from './src/software.js'
 import { checkPluginUpdate } from './src/plugin-update.js'
 import { searchDirs, refreshSearchDirs } from './src/software-windows.js'
@@ -849,6 +850,26 @@ async function trashRestore(args) {
   return { restored: true, target, agent: meta.agent }
 }
 
+async function trashPrune(args = {}) {
+  const days = Number(args?.days)
+  if (!Number.isFinite(days) || days <= 0) return { removed: 0 }
+  const cutoff = Date.now() - days * 24 * 60 * 60_000
+  let entries = []
+  try { entries = await readdir(trashFolder()) } catch { return { removed: 0 } }
+  const index = await readTrashIndex()
+  let removed = 0
+  for (const name of entries) {
+    const file = join(trashFolder(), name)
+    const info = await stat(file).catch(() => null)
+    if (!info) continue
+    const deletedAt = Number(index[name]?.deletedAt) || info.mtimeMs || 0
+    if (deletedAt >= cutoff) continue
+    try { await rm(file, { recursive: true, force: true }); delete index[name]; removed++ } catch { /* keep item */ }
+  }
+  if (removed) await writeTrashIndex(index).catch(() => {})
+  return { removed }
+}
+
 async function trashEmpty() {
   let entries = []
   try { entries = await readdir(trashFolder()) } catch { return { removed: 0 } }
@@ -1381,6 +1402,56 @@ async function ensureWorkingDirectory(cwd) {
   if (!folder?.isDirectory()) throw new Error('工作目录不存在或不可用：' + cwd)
 }
 
+function splitArgString(text) {
+  const args = []
+  let current = '', quote = ''
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (quote) {
+      if (ch === quote) quote = ''
+      else if (ch === '\\' && quote === '"' && i + 1 < text.length) current += text[++i]
+      else current += ch
+    } else if (ch === '"' || ch === "'") quote = ch
+    else if (/\s/.test(ch)) { if (current) { args.push(current); current = '' } }
+    else current += ch
+  }
+  if (current) args.push(current)
+  return args
+}
+
+function parseExtraArgs(value) {
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (!text) return []
+    try { value = JSON.parse(text) } catch { value = splitArgString(text) }
+  }
+  if (!Array.isArray(value)) return []
+  return value.slice(0, 30).map(item => String(item ?? '')).filter(item => item.length > 0 && item.length <= 500 && !/[\0\r\n]/.test(item))
+}
+
+function parseExtraEnv(value) {
+  if (typeof value === 'string') {
+    const result = {}
+    for (const line of value.split(/\r?\n/)) {
+      const text = line.trim()
+      if (!text || text.startsWith('#')) continue
+      const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(text)
+      if (match) result[match[1]] = match[2]
+    }
+    return Object.fromEntries(Object.entries(result).slice(0, 50))
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result = {}
+  for (const [key, raw] of Object.entries(value)) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,80}$/.test(key)) continue
+    const text = String(raw ?? '')
+    if (text.length > 4000 || /[\0\r\n]/.test(text)) continue
+    result[key] = text
+    if (Object.keys(result).length >= 50) break
+  }
+  return result
+}
+
 async function allocateTerminal(state, ctx, slot, spec) {
   const { cwd, agent, resumeId, clientId, cols, rows } = spec
   await ensureWorkingDirectory(cwd)
@@ -1392,12 +1463,13 @@ async function allocateTerminal(state, ctx, slot, spec) {
   const profile = spec.profileId?.startsWith('local:') ? await localOptions(agent, spec.profileId)
     : spec.profileId ? await profileOptions(agent, spec.profileId) : null
   if (profile) argv.push(...profile.args)
+  if (Array.isArray(spec.extraArgs)) argv.push(...spec.extraArgs)
   if (state.closed) throw new Error('插件已关闭')
   const location = agentDef.custom && findExecutable(agentDef.command)
   const managed = location ? dirname(location) : softwareCliDir(agentDef.id)
-  const envNeeded = profile || managed || agentDef.custom || spec.light !== undefined
+  const envNeeded = profile || managed || agentDef.custom || spec.light !== undefined || (spec.extraEnv && Object.keys(spec.extraEnv).length)
   const handle = await ctx.subprocess.spawnTerminal({
-    ...(envNeeded ? { env: { ...profile?.env,
+    ...(envNeeded ? { env: { ...profile?.env, ...(spec.extraEnv || {}),
       ...(spec.light !== undefined && { COLORFGBG: spec.light ? '0;15' : '15;0' }),
       NoDefaultCurrentDirectoryInExePath: '1',
       ...(managed && { PATH: managed + (process.platform === 'win32' ? ';' : ':') + (process.env.PATH || '') }),
@@ -1443,13 +1515,15 @@ async function startTerminalHttp(state, ctx, args) {
   if (typeof profileId !== 'string' || (profileId && !/^(?:[a-f0-9]{64}|local:[a-f0-9-]{36})$/.test(profileId))) throw new Error('服务商配置标识无效')
   const fork = args?.fork === true
   const light = args?.light === true ? true : args?.light === false ? false : undefined
-  const key = JSON.stringify([agent, cwd, resumeId, profileId, fork])
+  const extraArgs = parseExtraArgs(args?.extraArgs)
+  const extraEnv = parseExtraEnv(args?.extraEnv)
+  const key = JSON.stringify([agent, cwd, resumeId, profileId, fork, extraArgs, extraEnv])
   let slot = clientId && state.clients.get(clientId)
   if (slot && slot.key !== key) throw new Error('该标签已关联其他终端')
   if (!slot) {
     slot = { key }
     if (clientId) state.clients.set(clientId, slot)
-    slot.ready = allocateTerminal(state, ctx, slot, { agent, cwd, resumeId, fork, clientId, cols, rows, profileId, light })
+    slot.ready = allocateTerminal(state, ctx, slot, { agent, cwd, resumeId, fork, clientId, cols, rows, profileId, light, extraArgs, extraEnv })
     state.pending.add(slot.ready)
     try {
       await slot.ready
@@ -1626,7 +1700,7 @@ async function dispatch(state, ctx, body, res) {
   const args = body?.args ?? {}
   switch (method) {
     case 'agents':
-      return { agents: await agentList(), providerApi: 1, softwareApi: 1, searchApi: 1, pluginUpdateApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
+      return { agents: await agentList(), providerApi: 1, softwareApi: 1, searchApi: 1, pluginUpdateApi: 1, providerInsightsApi: 1, usageStatsApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
     case 'saveImage':
       return saveImage(args)
     case 'deleteSession':
@@ -1635,6 +1709,8 @@ async function dispatch(state, ctx, body, res) {
       return trashList()
     case 'trashRestore':
       return trashRestore(args)
+    case 'trashPrune':
+      return trashPrune(args)
     case 'trashEmpty':
       return trashEmpty()
     case 'searchSessions':
@@ -1659,6 +1735,18 @@ async function dispatch(state, ctx, body, res) {
       return providers()
     case 'providerModels':
       return listModels(args)
+    case 'providerProbe':
+      return probeProviders(args)
+    case 'providerBalance':
+      return providerBalance(args)
+    case 'nativeAuth':
+      return nativeAuthStatus()
+    case 'usageStats':
+      return usageStats(args)
+    case 'exportConfig':
+      return { version: 1, plugin: 'dsh-uat', exportedAt: Date.now(), secretsIncluded: false, ...(await exportProviderMetadata()) }
+    case 'importProviders':
+      return importProviderMetadata(args)
     case 'saveProvider':
     case 'deleteProvider': {
       if (state.closed) throw new Error('插件已关闭')

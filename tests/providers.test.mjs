@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import { join } from 'node:path'
-import { changeProvider, localOptions, listModels } from '../src/providers.js'
+import { changeProvider, localOptions, listModels, providerBalance, exportProviderMetadata, importProviderMetadata, providers } from '../src/providers.js'
 import { listProfiles, launchOptions } from '../src/cc-switch.js'
 
 async function isolated(t) {
@@ -128,4 +128,51 @@ test('provider model list API accepts OpenAI and Anthropic responses with URL fa
   assert.deepEqual(anthropic.models, ['claude-model'])
   await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: '' }, async () => ({})), /API Key/)
   await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: 'bad-key' }, async () => ({ status: 401, ok: false })), /鉴权失败/)
+})
+
+
+test('provider balance queries supported endpoints and reports unsupported ones', async t => {
+  const seen = []
+  const request = async (url, options) => {
+    seen.push({ url, auth: options.headers.Authorization })
+    return { ok: true, status: 200, text: async () => JSON.stringify({
+      is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '12.34' }],
+    }) }
+  }
+  const result = await providerBalance({ agent: 'claude', endpoint: 'https://api.deepseek.com/anthropic', apiKey: 'demo' }, request)
+  assert.equal(result.supported, true)
+  assert.equal(result.balance, 12.34)
+  assert.equal(result.currency, 'CNY')
+  assert.equal(seen[0].url, 'https://api.deepseek.com/user/balance')
+  assert.equal(seen[0].auth, 'Bearer demo')
+  const unsupported = await providerBalance({ agent: 'codex', endpoint: 'https://api.openai.com/v1', apiKey: 'demo' }, request)
+  assert.equal(unsupported.supported, false)
+  assert.equal(seen.length, 1)
+})
+
+test('provider config export omits secrets and import creates key-pending profiles', async t => {
+  const dir = await isolated(t)
+  const host = join(dir, '.dsh', 'dsh-uat')
+  await mkdir(host, { recursive: true })
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(join(host, 'providers-v1.json'), JSON.stringify([
+    { agent: 'codex', id: 'local:11111111-1111-4111-8111-111111111111', name: 'Demo', endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', encrypted: 'c2VjcmV0' },
+  ]))
+  const exported = await exportProviderMetadata()
+  assert.equal(exported.providers.length, 1)
+  assert.equal(exported.providers[0].name, 'Demo')
+  assert.doesNotMatch(JSON.stringify(exported), /encrypted|c2VjcmV0|apiKey/)
+  const imported = await importProviderMetadata({ providers: [
+    { agent: 'codex', name: 'Imported', endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+    { agent: 'codex', name: 'Demo', endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+    { agent: 'claude', name: 'Bad', endpoint: 'javascript:alert(1)', model: 'x' },
+  ] })
+  assert.equal(imported.imported, 1)
+  assert.equal(imported.skipped, 2)
+  const list = await providers()
+  const pending = list.profiles.find(profile => profile.name === 'Imported')
+  assert.equal(pending.needsKey, true)
+  assert.equal(pending.available, false)
+  await assert.rejects(localOptions('codex', pending.id), /API Key/)
+  assert.doesNotMatch(JSON.stringify(list), /c2VjcmV0/)
 })

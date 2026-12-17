@@ -57,6 +57,46 @@ function readOpenTabs() {
   } catch { return { tabs: [], active: null } }
 }
 
+function readLaunchConfigs() {
+  try {
+    const raw = JSON.parse(read('launch-configs-v1') || '{}')
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    const result = {}
+    for (const agent of Object.keys(raw)) {
+      if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(agent)) continue
+      const entry = raw[agent]
+      if (!entry || typeof entry !== 'object') continue
+      const presets = (Array.isArray(entry.presets) ? entry.presets : [])
+        .filter(p => p && typeof p.id === 'string' && typeof p.name === 'string')
+        .slice(0, 20).map(p => ({
+          id: p.id, name: p.name.slice(0, 60), args: typeof p.args === 'string' ? p.args.slice(0, 2000) : '',
+          env: typeof p.env === 'string' ? p.env.slice(0, 4000) : '', dangerous: p.dangerous === true,
+        }))
+      result[agent] = { activeId: typeof entry.activeId === 'string' ? entry.activeId : '', presets }
+    }
+    return result
+  } catch { return {} }
+}
+function readProjectProfiles() {
+  try {
+    const raw = JSON.parse(read('project-profiles-v1') || '{}')
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    return Object.fromEntries(Object.entries(raw).filter(([k, v]) => typeof k === 'string' && k.includes('|') && typeof v === 'string').slice(0, 200))
+  } catch { return {} }
+}
+function readSettings() {
+  const defaults = { notifications: true, closeConfirm: true, restoreActive: true, trashDays: 30 }
+  try {
+    const raw = JSON.parse(read('settings-v1') || '{}')
+    return {
+      notifications: raw.notifications !== false,
+      closeConfirm: raw.closeConfirm !== false,
+      restoreActive: raw.restoreActive !== false,
+      trashDays: Number.isFinite(Number(raw.trashDays)) ? Math.min(365, Math.max(0, Number(raw.trashDays))) : defaults.trashDays,
+    }
+  } catch { return defaults }
+}
+
 export function createWorkspace(ctx, options = {}) {
   const openView = typeof options.openView === 'function' ? options.openView : () => {}
   const openConversation = typeof options.openConversation === 'function' ? options.openConversation : () => {}
@@ -69,6 +109,7 @@ export function createWorkspace(ctx, options = {}) {
   const sessionWatch = new Map()
   let disposed = false
   let restoreTimer = null
+  let pluginUpdateTimer = null
   const conversationSyncTimers = new Set()
   let originals = []
   const dirKey = agent => agent ? 'cwd:' + agent : 'cwd'
@@ -88,6 +129,11 @@ export function createWorkspace(ctx, options = {}) {
     projects: readProjects(read('projects-v1')), menuOpen: false,
     profiles: [], choices: savedChoices(), profileError: '', loadingProfiles: false, canOpen: false, canSave: false,
     hasSwitchProfiles: false, providerReady: false, providerDialog: null,
+    language: read('language-v1') === 'en' ? 'en' : 'zh',
+    launchConfigs: readLaunchConfigs(),
+    projectProfiles: readProjectProfiles(),
+    settings: readSettings(),
+    pluginUpdateInfo: null,
   }
   function patch(data) {
     if (data.choices) save('choices-v1', JSON.stringify(data.choices))
@@ -116,12 +162,37 @@ export function createWorkspace(ctx, options = {}) {
   function focusConversationView() {
     try { return openConversation() !== false } catch { return false }
   }
+  function currentDshSession() {
+    const surface = currentConversationSurface()
+    if (surface?.session) return surface.session
+    try {
+      const row = document.querySelector('[data-sidebar-scrollport] [role="treeitem"][data-row-key^="session:"][aria-selected="true"]') ||
+        document.querySelector('[data-sidebar-scrollport] [role="treeitem"][data-row-key^="session:"][class*="selected"]')
+      return row?.getAttribute('data-row-key')?.slice('session:'.length) || ''
+    } catch { return '' }
+  }
+  function isBlankDshSession(id) {
+    try { return ctx?.sessions?.list?.getSnapshot?.()?.byId?.[id]?.blank === true } catch { return false }
+  }
   function previousDshSession() {
     try {
+      const current = currentDshSession()
       const rows = [...document.querySelectorAll('[data-sidebar-scrollport] [role="treeitem"][data-row-key^="session:"]')]
-      const current = rows.find(row => row.getAttribute('aria-selected') === 'true')
-      const candidate = rows.find(row => row !== current && row.getAttribute('aria-selected') !== 'true' && !row.getAttribute('aria-description'))
-      return candidate?.getAttribute('data-row-key')?.slice('session:'.length) || ''
+      const candidate = rows.find(row => {
+        const id = row.getAttribute('data-row-key')?.slice('session:'.length) || ''
+        return id && id !== current && row.getAttribute('aria-selected') !== 'true' && !row.getAttribute('aria-description') && !isBlankDshSession(id)
+      })
+      if (candidate) return candidate.getAttribute('data-row-key')?.slice('session:'.length) || ''
+      // Collapsed workspaces keep their sessions out of the DOM; read the workspace snapshot as fallback.
+      const snapshot = ctx?.workspaces?.list?.getSnapshot?.()
+      const items = snapshot?.items || []
+      const archived = new Set(snapshot?.archivedSessionIds || [])
+      const candidates = []
+      for (const item of items) for (const id of (item.sessionIds || [])) {
+        if (!id || id === current || isBlankDshSession(id)) continue
+        candidates.push(id)
+      }
+      return candidates.find(id => !archived.has(id)) || candidates[0] || ''
     } catch { return '' }
   }
   // A new blank DSH session hides the native view tabs. Switch to an existing
@@ -218,10 +289,22 @@ export function createWorkspace(ctx, options = {}) {
       if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, imageNotice: null } : t) })
     }, restored ? 30000 : error ? 8000 : 3500))
   }
-  function markAttention(id) {
+  function notifyTab(id, body) {
+    if (!state.settings?.notifications) return
+    if (id === state.active && typeof document !== 'undefined' && document.visibilityState === 'visible') return
+    try {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+      const tab = state.tabs.find(item => item.id === id)
+      if (!tab) return
+      const notice = new Notification((labels[tab.agent] || tab.agent) + ' · ' + tab.title, { body: body || '后台任务已结束', silent: false })
+      notice.onclick = () => { try { window.focus() } catch { /* ignore */ } activateTab(id) }
+    } catch { /* notification unavailable */ }
+  }
+  function markAttention(id, reason = '') {
     if (!id || state.active === id) return
     if (!state.tabs.some(tab => tab.id === id && !tab.attention)) return
     patch({ tabs: state.tabs.map(tab => tab.id === id ? { ...tab, attention: true } : tab) })
+    notifyTab(id, reason || '后台终端有新提醒')
   }
   function markRead(item, tab) {
     const { key } = sessionIdentity(item, tab)
@@ -274,7 +357,9 @@ export function createWorkspace(ctx, options = {}) {
           dirKeyOf(item.cwd) === target && typeof item.updatedAt === 'number' && item.updatedAt >= startedAt - 2000)
         const current = state.tabs.find(tab => tab.id === id)
         if (match && current && !current.resumeId) {
-          persist(state.tabs.map(tab => tab.id === id ? { ...tab, resumeId: match.id } : tab), state.active)
+          const nextTitle = match.title || current.title
+          patch({ tabs: state.tabs.map(tab => tab.id === id ? { ...tab, resumeId: match.id, title: nextTitle } : tab) })
+          persist(state.tabs, state.active)
           stopWatch(id)
           return
         }
@@ -287,6 +372,11 @@ export function createWorkspace(ctx, options = {}) {
     sessionWatch.set(id, entry)
     schedule(delays[step++])
   }
+  function activeLaunchPreset(agent) {
+    const entry = state.launchConfigs?.[agent]
+    if (!entry?.activeId) return null
+    return entry.presets?.find(p => p.id === entry.activeId) || null
+  }
   function open({ agent, cwd, resumeId, title, forkSource }, replaceId = null, previousItem = null, restoring = false) {
     if (!cwd || typeof agent !== 'string' || !agent) return
     if (!restoring && state.agentList.length && !state.agentList.some(item => item.id === agent)) return
@@ -298,16 +388,20 @@ export function createWorkspace(ctx, options = {}) {
     for (let i = 2; state.tabs.some(t => t.agent === agent && t.title === label && t.id !== replaceId); i++) {
       label = root + ' · ' + i
     }
-    const profileId = profileAgents.includes(agent) ? state.choices[agent] || '' : ''
+    const boundId = profileAgents.includes(agent) ? state.projectProfiles[agent + '|' + dirKeyOf(cwd)] : ''
+    const boundProfile = boundId ? state.profiles.find(p => p.id === boundId && p.agent === agent && p.available) : null
+    const profileId = profileAgents.includes(agent) ? (boundProfile ? boundProfile.id : state.choices[agent] || '') : ''
     const profile = state.profiles.find(p => p.id === profileId && p.agent === agent)
     if (!restoring && profileId && !profile?.available) {
       patch({ providerDialog: agent })
       if (!state.loadingProfiles) void refreshProfiles()
       return
     }
+    const preset = activeLaunchPreset(agent)
     if (resumeId) markRead({ agent, id: resumeId }, false)
     showConversationView()
-    const tab = { id, agent, cwd, resumeId, forkSource, title: label, status: 'starting', profileId, profileName: profile?.name, startedAt: Date.now() }
+    const tab = { id, agent, cwd, resumeId, forkSource, title: label, status: 'starting', profileId, profileName: profile?.name,
+      presetId: preset?.id || '', presetName: preset?.name || '', extraArgs: preset?.args || '', extraEnv: preset?.env || '', startedAt: Date.now() }
     const terminal = createTerminal(tab, {
       font: state.font,
       theme: state.terminalTheme,
@@ -317,7 +411,11 @@ export function createWorkspace(ctx, options = {}) {
       onBell: () => markAttention(id),
       notice: (text, error) => tabNotice(id, text, error),
     }, (status, message) => {
-      if (terminals.has(id)) patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message, ...(status === 'exited' || status === 'error' ? { attention: state.active !== id ? true : t.attention } : {}) } : t) })
+      if (!terminals.has(id)) return
+      const previous = state.tabs.find(t => t.id === id)
+      const backgroundEnd = (status === 'exited' || status === 'error') && state.active !== id
+      patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message, ...(backgroundEnd ? { attention: true } : {}) } : t) })
+      if (backgroundEnd && previous?.status !== status) notifyTab(id, message || '后台终端已结束')
     })
     terminals.set(id, terminal)
     if (replaceId) {
@@ -494,6 +592,26 @@ export function createWorkspace(ctx, options = {}) {
     restoreTimer = null
     try { restoreOpenTabs() } catch { /* keep restored tabs even if one fails */ }
   }, 0)
+  if (state.settings.trashDays > 0) api('trashPrune', { days: state.settings.trashDays }).catch(() => {})
+  async function checkPluginUpdate(force = false) {
+    try {
+      const info = await api('pluginUpdate', { force })
+      if (!disposed && info) patch({ pluginUpdateInfo: info })
+      return info
+    } catch (error) {
+      if (!disposed) patch({ pluginUpdateInfo: { ...(state.pluginUpdateInfo || {}), error: /unknown method/i.test(error?.message || '') ? '宿主尚未更新，请重启 DSH 后重试' : String(error?.message || error), updateAvailable: false } })
+      return null
+    }
+  }
+  const schedulePluginUpdate = (initial = false) => {
+    if (disposed) return
+    void checkPluginUpdate(false)
+    if (initial) {
+      // Light background polling; the host caches registry results for 6 hours.
+      pluginUpdateTimer = setInterval(() => { if (!disposed) void checkPluginUpdate(true) }, 30 * 60_000)
+    }
+  }
+  setTimeout(() => schedulePluginUpdate(true), 1500)
   return {
     ctx, apps, refresh, refreshProfiles, project, open, close, select,
     changeSession,
@@ -669,6 +787,143 @@ export function createWorkspace(ctx, options = {}) {
       tabs.splice(targetIndex, 0, moved)
       persist(tabs, state.active)
     },
+    projectProfileId(agent, cwd) {
+      return profileAgents.includes(agent) ? state.projectProfiles[agent + '|' + dirKeyOf(cwd)] || '' : ''
+    },
+    effectiveProfileId(agent, cwd) {
+      if (!profileAgents.includes(agent)) return ''
+      const boundId = state.projectProfiles[agent + '|' + dirKeyOf(cwd)]
+      const bound = boundId ? state.profiles.find(p => p.id === boundId && p.agent === agent && p.available) : null
+      return bound ? bound.id : state.choices[agent] || ''
+    },
+    bindProjectProfile(agent, cwd, profileId) {
+      if (!profileAgents.includes(agent) || typeof cwd !== 'string' || !cwd.trim()) return
+      const key = agent + '|' + dirKeyOf(cwd)
+      const next = { ...state.projectProfiles }
+      if (profileId) next[key] = profileId
+      else delete next[key]
+      save('project-profiles-v1', JSON.stringify(next))
+      patch({ projectProfiles: next })
+    },
+    setLanguage(language) {
+      const next = language === 'en' ? 'en' : 'zh'
+      save('language-v1', next)
+      patch({ language: next })
+    },
+    saveLaunchPreset(agent, input) {
+      if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(agent || '')) return
+      const entry = state.launchConfigs[agent] || { activeId: '', presets: [] }
+      const id = input?.id || 'preset:' + crypto.randomUUID()
+      const preset = { id, name: String(input?.name || '').trim().slice(0, 60) || '未命名预设',
+        args: String(input?.args || '').trim().slice(0, 2000), env: String(input?.env || '').trim().slice(0, 4000), dangerous: input?.dangerous === true }
+      const presets = entry.presets.some(p => p.id === id) ? entry.presets.map(p => p.id === id ? preset : p) : [...entry.presets, preset]
+      const launchConfigs = { ...state.launchConfigs, [agent]: { activeId: input?.active ? id : entry.activeId, presets } }
+      save('launch-configs-v1', JSON.stringify(launchConfigs))
+      patch({ launchConfigs })
+      return preset
+    },
+    deleteLaunchPreset(agent, id) {
+      const entry = state.launchConfigs[agent]
+      if (!entry) return
+      const launchConfigs = { ...state.launchConfigs, [agent]: { activeId: entry.activeId === id ? '' : entry.activeId,
+        presets: entry.presets.filter(p => p.id !== id) } }
+      save('launch-configs-v1', JSON.stringify(launchConfigs))
+      patch({ launchConfigs })
+    },
+    setActivePreset(agent, id) {
+      const entry = state.launchConfigs[agent] || { presets: [] }
+      if (id && !entry.presets.some(p => p.id === id)) return
+      const launchConfigs = { ...state.launchConfigs, [agent]: { ...entry, activeId: id || '' } }
+      save('launch-configs-v1', JSON.stringify(launchConfigs))
+      patch({ launchConfigs })
+    },
+    setSettings(changes) {
+      const next = { ...state.settings }
+      if (typeof changes?.notifications === 'boolean') next.notifications = changes.notifications
+      if (typeof changes?.closeConfirm === 'boolean') next.closeConfirm = changes.closeConfirm
+      if (typeof changes?.restoreActive === 'boolean') next.restoreActive = changes.restoreActive
+      if (Number.isFinite(Number(changes?.trashDays))) next.trashDays = Math.min(365, Math.max(0, Math.round(Number(changes.trashDays))))
+      save('settings-v1', JSON.stringify(next))
+      patch({ settings: next })
+      if (next.trashDays > 0 && Number(changes?.trashDays) >= 0) void api('trashPrune', { days: next.trashDays }).catch(() => {})
+    },
+    broadcast(ids, text, enter = true) {
+      const targets = Array.isArray(ids) ? ids : []
+      const data = String(text || '')
+      if (!data) return { sent: [], skipped: [] }
+      const sent = [], skipped = []
+      for (const id of targets) {
+        const tab = state.tabs.find(t => t.id === id)
+        const terminal = terminals.get(id)
+        if (!tab || !terminal || tab.status === 'suspended' || tab.status === 'exited' || tab.status === 'error') {
+          skipped.push(id)
+          continue
+        }
+        try {
+          if (!terminal.send(data)) { skipped.push(id); continue }
+          sent.push(id)
+          if (enter) {
+            // Send Enter in a separate write after the paste chunk: TUIs such as Codex
+            // otherwise treat a trailing CR inside one write as a literal newline.
+            setTimeout(() => {
+              if (disposed) return
+              const live = terminals.get(id)
+              if (live) { try { live.send('\r') } catch { /* terminal closed */ } }
+            }, 180)
+          }
+        } catch { skipped.push(id) }
+      }
+      return { sent, skipped }
+    },
+    checkPluginUpdate,
+    providerProbe(args) { return api('providerProbe', args) },
+    providerBalance(args) { return api('providerBalance', args) },
+    nativeAuth() { return api('nativeAuth') },
+    usageStats(args) { return api('usageStats', args) },
+    async exportConfig() {
+      const host = await api('exportConfig')
+      const keys = ['settings-v1', 'language-v1', 'launch-configs-v1', 'project-profiles-v1', 'quick-agents-v1',
+        'provider-stars-v1', 'model-favorites-v1', 'font', 'terminal-theme-v1']
+      const preferences = {}
+      for (const key of keys) { const value = read(key); if (value !== null) preferences[key] = value }
+      return { ...host, preferences }
+    },
+    async importConfig(raw) {
+      if (!raw || typeof raw !== 'object' || raw.plugin !== 'dsh-uat') throw new Error('配置文件不是 dsh-Uat 的导出格式')
+      const allowed = {
+        'settings-v1': value => value && typeof value === 'object',
+        'language-v1': value => value === 'zh' || value === 'en',
+        'launch-configs-v1': value => value && typeof value === 'object',
+        'project-profiles-v1': value => value && typeof value === 'object',
+        'quick-agents-v1': value => Array.isArray(value),
+        'provider-stars-v1': value => Array.isArray(value),
+        'model-favorites-v1': value => value && typeof value === 'object',
+        'font': value => Number.isFinite(Number(value)) && Number(value) >= 9 && Number(value) <= 22,
+        'terminal-theme-v1': value => typeof value === 'string' || (value && typeof value === 'object'),
+      }
+      let applied = 0
+      for (const [key, value] of Object.entries(raw.preferences || {})) {
+        if (!allowed[key] || !allowed[key](value)) continue
+        try { localStorage.setItem(storagePrefix + key, typeof value === 'string' ? value : JSON.stringify(value)); applied++ } catch { /* ignore */ }
+      }
+      const settings = readSettings()
+      const font = Number(read('font'))
+      const terminalTheme = normalizeTheme(read('terminal-theme-v1'))
+      let language = read('language-v1') === 'en' ? 'en' : 'zh'
+      if (typeof raw.preferences?.language === 'string') language = raw.preferences.language === 'en' ? 'en' : 'zh'
+      let launchConfigs = readLaunchConfigs()
+      let projectProfiles = readProjectProfiles()
+      let quickAgents = state.quickAgents
+      try { const parsed = JSON.parse(read('quick-agents-v1') || 'null'); if (Array.isArray(parsed)) quickAgents = parsed.filter(id => typeof id === 'string') } catch { /* ignore */ }
+      const nextFont = font >= 9 && font <= 22 ? font : state.font
+      for (const terminal of terminals.values()) { terminal.setFont(nextFont); terminal.setTheme(terminalTheme) }
+      patch({ settings, font: nextFont, terminalTheme, language, launchConfigs, projectProfiles, quickAgents })
+      let providers = { imported: 0, skipped: 0 }
+      if (Array.isArray(raw.providers) && raw.providers.length) providers = await api('importProviders', { providers: raw.providers })
+      providerRequest++
+      await refreshProfiles()
+      return { applied, ...providers }
+    },
     openConversationView() {
       if (state.active) { patch({ active: null }); saveOpenTabs(state.tabs, null) }
       showConversationView()
@@ -720,6 +975,7 @@ export function createWorkspace(ctx, options = {}) {
       for (const timer of conversationSyncTimers) clearTimeout(timer)
       conversationSyncTimers.clear()
       if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null }
+      if (pluginUpdateTimer) { clearInterval(pluginUpdateTimer); pluginUpdateTimer = null }
       apps.dispose()
       for (const timer of noticeTimers.values()) clearTimeout(timer)
       noticeTimers.clear()

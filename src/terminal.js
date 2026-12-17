@@ -178,9 +178,9 @@ export function createTerminal(tab, options = {}, update = () => {}) {
     const rows = Math.min(300, Math.max(2, dimensions.rows))
     if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows)
     if (!connection) {
-      const { agent, cwd, resumeId, id, profileId, forkSource } = tab
+      const { agent, cwd, resumeId, id, profileId, forkSource, extraArgs, extraEnv } = tab
       const light = isLightColor(currentTheme().background)
-      connection = connect({ agent, cwd, resumeId: forkSource || resumeId, fork: !!forkSource, profileId, clientId: id, cols: term.cols, rows: term.rows, light },
+      connection = connect({ agent, cwd, resumeId: forkSource || resumeId, fork: !!forkSource, profileId, clientId: id, cols: term.cols, rows: term.rows, light, extraArgs, extraEnv },
         data => term.write(data), (status, message) => {
           term.options.disableStdin = status === 'exited' || status === 'error'
           update(status, message)
@@ -228,6 +228,11 @@ export function createTerminal(tab, options = {}, update = () => {}) {
       return detach
     },
     focus() { if (opened && element.isConnected) term.focus() },
+    send(text) {
+      if (disposed || !connection || !text) return false
+      connection.input(text)
+      return true
+    },
     setFont(size) { term.options.fontSize = size; schedule() },
     setTheme(preference) {
       themePreference = normalizeTheme(preference)

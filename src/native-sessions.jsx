@@ -57,6 +57,8 @@ function useExpandedRows() {
 }
 
 function AgentLaunchMenu({ workspace, state, project, agent, canOpen }) {
+  const en = state.language === 'en'
+  const t = (zh, text) => en ? text : zh
   const [open, setOpen] = useState(false)
   const root = useRef(null)
   useEffect(() => {
@@ -79,20 +81,20 @@ function AgentLaunchMenu({ workspace, state, project, agent, canOpen }) {
     workspace.startInProject(id, project.path)
   }
   return <div className="ah-agent-launch" ref={root}>
-    {quick.map(id => <button type="button" key={id} aria-label={'新建 ' + (labels[id] || id) + ' 会话'} title={'新建 ' + (labels[id] || id) + ' 会话'}
+    {quick.map(id => <button type="button" key={id} aria-label={t('新建 ', 'New ') + (labels[id] || id) + t(' 会话', ' session')} title={t('新建 ', 'New ') + (labels[id] || id) + t(' 会话', ' session')}
       onClick={() => launch(id)}>{!agent && <Brand agent={id} size={15}/>}<Plus size={14}/></button>)}
-    {!agent && <button type="button" className="ah-agent-launch-more" aria-label="选择要显示在快捷栏的智能体" title="选择要放在这里的智能体"
-      aria-expanded={open} onClick={() => setOpen(!open)}><Plus size={13}/><span>选择</span></button>}
+    {!agent && <button type="button" className="ah-agent-launch-more" aria-label={t('选择要显示在快捷栏的智能体', 'Choose quick-bar agents')} title={t('选择要放在这里的智能体', 'Choose agents to show here')}
+      aria-expanded={open} onClick={() => setOpen(!open)}><Plus size={13}/><span>{t('选择', 'Choose')}</span></button>}
     {open && <div className="ah-agent-picker" role="menu">
       {available.map(item => {
         const pinned = (state.quickAgents || []).includes(item.id)
         return <div className="ah-agent-pick-row" key={item.id}>
           <button type="button" role="menuitem" onClick={() => launch(item.id)}><Brand agent={item.id} size={15}/><span>{labels[item.id] || item.id}</span></button>
-          <button type="button" className="ah-agent-pin" aria-label={(pinned ? '取消固定 ' : '固定 ') + (labels[item.id] || item.id)}
-            aria-pressed={pinned} title={pinned ? '从快捷栏移除' : '固定到快捷栏'} onClick={() => workspace.toggleQuickAgent(item.id)}>{pinned ? '★' : '☆'}</button>
+          <button type="button" className="ah-agent-pin" aria-label={(pinned ? t('取消固定 ', 'Unpin ') : t('固定 ', 'Pin ')) + (labels[item.id] || item.id)}
+            aria-pressed={pinned} title={pinned ? t('从快捷栏移除', 'Remove from quick bar') : t('固定到快捷栏', 'Pin to quick bar')} onClick={() => workspace.toggleQuickAgent(item.id)}>{pinned ? '★' : '☆'}</button>
         </div>
       })}
-      <div className="ah-agent-pick-hint">点 ☆ 选择显示在文件夹快捷栏的智能体</div>
+      <div className="ah-agent-pick-hint">{t('点 ☆ 选择显示在文件夹快捷栏的智能体', 'Click ☆ to show an agent in the folder quick bar')}</div>
     </div>}
   </div>
 }
@@ -105,13 +107,15 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busyAction, setBusyAction] = useState(false)
   const [notice, setNotice] = useState('')
+  const en = state.language === 'en'
+  const t = (zh, text) => en ? text : zh
   const { ctx } = workspace
   const agent = state.filters.provider
   const access = useMemo(() => id ? ctx.remoteAccess.source('workspace', id, 'session/create') : null, [ctx, id])
   const allowed = useSyncExternalStore(fn => access ? access.subscribe(fn) : () => {}, () => access?.getSnapshot() ?? !id)
   if (!allowed || id && !project?.path) return null
   const canOpen = () => !id || directory(ctx, id) === project.path
-  const label = labels[agent] || '智能体'
+  const label = labels[agent] || t('智能体', 'Agents')
   if (!id && !items.length && !tabs.length) return null
   const { visible, archived } = sessionRows(items, tabs, state.sessionFlags)
   function exitSelect() { setSelecting(false); setPicked(new Set()); setConfirmDelete(false) }
@@ -126,7 +130,7 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
   function runBatch(changes) {
     if (!picked.size) return
     workspace.batchSessions([...picked], changes)
-    setNotice('已处理 ' + picked.size + ' 条会话')
+    setNotice(t('已处理 ' + picked.size + ' 条会话', 'Updated ' + picked.size + ' session(s)'))
     exitSelect()
   }
   async function runDelete() {
@@ -136,7 +140,7 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
       const chosen = items.filter(item => picked.has(sessionIdentity(item).key))
       const result = await workspace.deleteSessions(chosen)
       if (result.errors?.length) setNotice(result.errors.join('；'))
-      else { setNotice('已删除 ' + result.deleted + ' 条会话'); exitSelect() }
+      else { setNotice(t('已删除 ' + result.deleted + ' 条会话', 'Deleted ' + result.deleted + ' session(s)')); exitSelect() }
     } finally { setBusyAction(false); setConfirmDelete(false) }
   }
   const renderRow = ({ item, tab, key, flags }) => {
@@ -157,37 +161,37 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
       }}>
       {selectable && <span className="ah-check" data-checked={checked || undefined} aria-hidden="true">{checked ? '✓' : ''}</span>}
       <Brand agent={item.agent} size={16}/><span>{item.title}</span>
-      {flags.pinned && <Pin size={12} className="ah-native-pin" aria-label="已置顶"/>}
-      {flags.unread && <i className="ah-native-unread" aria-label="未读"/>}
+      {flags.pinned && <Pin size={12} className="ah-native-pin" aria-label={t('已置顶', 'Pinned')}/>}
+      {flags.unread && <i className="ah-native-unread" aria-label={t('未读', 'Unread')}/>}
       {tab && <i data-status={item.status}/>}
     </button>
   }
-  return <div role="group" aria-label={label + ' 会话'} className="ah-native-list">
+  return <div role="group" aria-label={label + t(' 会话', ' sessions')} className="ah-native-list">
     <div className="ah-native-head">
       <span>{label}</span>
-      <button type="button" title="刷新智能体会话" aria-label="刷新智能体会话" disabled={state.busy}
+      <button type="button" title={t('刷新智能体会话', 'Refresh agent sessions')} aria-label={t('刷新智能体会话', 'Refresh agent sessions')} disabled={state.busy}
         onClick={() => workspace.refresh(true)}><RefreshCw size={12}/></button>
       {(visible.length + archived.length) > 0 && <button type="button" className="ah-native-select-toggle"
-        aria-pressed={selecting} title={selecting ? '完成多选' : '多选会话'} onClick={() => selecting ? exitSelect() : setSelecting(true)}>{selecting ? '完成' : '多选'}</button>}
+        aria-pressed={selecting} title={selecting ? t('完成多选', 'Finish selecting') : t('多选会话', 'Select sessions')} onClick={() => selecting ? exitSelect() : setSelecting(true)}>{selecting ? t('完成', 'Done') : t('多选', 'Select')}</button>}
       {id && <AgentLaunchMenu workspace={workspace} state={state} project={project} agent={agent} canOpen={canOpen}/>}
     </div>
     {selecting && <div className="ah-native-batch">
-      <span>已选 {picked.size}</span>
-      <button type="button" disabled={!picked.size || busyAction} onClick={() => runBatch({ archived: true })}>归档</button>
-      <button type="button" disabled={!picked.size || busyAction} onClick={() => runBatch({ pinned: true })}>置顶</button>
+      <span>{t('已选 ', 'Selected ') + picked.size}</span>
+      <button type="button" disabled={!picked.size || busyAction} onClick={() => runBatch({ archived: true })}>{t('归档', 'Archive')}</button>
+      <button type="button" disabled={!picked.size || busyAction} onClick={() => runBatch({ pinned: true })}>{t('置顶', 'Pin')}</button>
       <button type="button" className="danger" disabled={!picked.size || busyAction}
-        onClick={() => confirmDelete ? void runDelete() : setConfirmDelete(true)}>{confirmDelete ? '确认删除 ' + picked.size : '删除'}</button>
-      {confirmDelete && <button type="button" onClick={() => setConfirmDelete(false)}>取消</button>}
+        onClick={() => confirmDelete ? void runDelete() : setConfirmDelete(true)}>{confirmDelete ? t('确认删除 ', 'Confirm delete ') + picked.size : t('删除', 'Delete')}</button>
+      {confirmDelete && <button type="button" onClick={() => setConfirmDelete(false)}>{t('取消', 'Cancel')}</button>}
     </div>}
     {notice && <div className="ah-native-notice" role="status">{notice}</div>}
     {visible.slice(0, count).map(renderRow)}
     {visible.length > count && <button type="button" className="ah-native-more" onClick={() => setCount(n => n + 10)}>
-      <ChevronDown size={12}/>另有 {visible.length - count} 条</button>}
+      <ChevronDown size={12}/>{t('另有 ', 'Show ') + (visible.length - count) + t(' 条', ' more')}</button>}
     {archived.length > 0 && <button type="button" className="ah-native-archive" aria-expanded={showArchived}
-      onClick={() => setShowArchived(!showArchived)}><Archive size={13}/>已归档 · {archived.length}<ChevronDown size={13}/></button>}
+      onClick={() => setShowArchived(!showArchived)}><Archive size={13}/>{t('已归档 · ', 'Archived · ') + archived.length}<ChevronDown size={13}/></button>}
     {showArchived && archived.map(renderRow)}
     {!items.length && !tabs.length && <div className="ah-native-empty">
-      {state.busy ? '正在读取…' : state.errors.length ? '读取失败，请刷新' : '暂无会话'}
+      {state.busy ? t('正在读取…', 'Loading…') : state.errors.length ? t('读取失败，请刷新', 'Failed to load; refresh and try again') : t('暂无会话', 'No sessions')}
     </div>}
   </div>
 }

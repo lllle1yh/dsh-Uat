@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Folder, FolderOpen, GripVertical, History, Pencil, Plus, RefreshCw, Search, Star, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Folder, FolderOpen, GripVertical, History, Pencil, Plus, RefreshCw, Search, Settings, ShieldAlert, Star, X } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
 import { basename } from './workspace.js'
 import { keyOf, recentGroups } from './projects.js'
@@ -11,21 +11,24 @@ const fallbackAgents = [
 
 import { sessionTrigger } from './session-menu.jsx'
 import { TrashDialog } from './trash-dialog.jsx'
+import { SettingsDialog } from './settings-dialog.jsx'
 
 export function Tool({ icon: Icon, label, className = '', ...props }) {
   return <button type="button" className={'ah-tool ' + className} title={label} aria-label={label} {...props}><Icon size={16}/></button>
 }
 
-function age(time) {
+function age(time, lang = 'zh') {
   const minutes = Math.floor((Date.now() - time) / 60000)
-  if (minutes < 1) return '刚刚'
-  if (minutes < 60) return minutes + ' 分钟前'
-  if (minutes < 1440) return Math.floor(minutes / 60) + ' 小时前'
-  if (minutes < 43200) return Math.floor(minutes / 1440) + ' 天前'
-  return new Date(time).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+  const en = lang === 'en'
+  if (minutes < 1) return en ? 'just now' : '刚刚'
+  if (minutes < 60) return en ? minutes + 'm ago' : minutes + ' 分钟前'
+  if (minutes < 1440) return en ? Math.floor(minutes / 60) + 'h ago' : Math.floor(minutes / 60) + ' 小时前'
+  if (minutes < 43200) return en ? Math.floor(minutes / 1440) + 'd ago' : Math.floor(minutes / 1440) + ' 天前'
+  return new Date(time).toLocaleDateString(en ? 'en-US' : 'zh-CN', { month: 'short', day: 'numeric' })
 }
 
-function ProjectPicker({ workspace, cwd, projects = [] }) {
+function ProjectPicker({ workspace, cwd, projects = [], lang = 'zh' }) {
+  const en = lang === 'en'
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
@@ -39,7 +42,7 @@ function ProjectPicker({ workspace, cwd, projects = [] }) {
       if (typeof value === 'string' && value.trim()) { workspace.project(value, provider); setEditing(false) }
     } catch {
       edit()
-      setError('目录选择器不可用，请输入路径')
+      setError(en ? 'Directory picker unavailable; enter a path manually' : '目录选择器不可用，请输入路径')
     }
   }
   return <div className="ah-project">
@@ -47,20 +50,20 @@ function ProjectPicker({ workspace, cwd, projects = [] }) {
       event.preventDefault()
       if (draft.trim()) { workspace.project(draft); setEditing(false); setError('') }
     }}>
-      <input autoFocus aria-label="项目路径" placeholder="项目路径" value={draft} onChange={e => setDraft(e.target.value)}
+      <input autoFocus aria-label={en ? 'Project path' : '项目路径'} placeholder={en ? 'Project path' : '项目路径'} value={draft} onChange={e => setDraft(e.target.value)}
         onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(false); setError('') } }}/>
-      <button className="ah-tool" type="submit" aria-label="应用路径" disabled={!draft.trim()}><Check size={16}/></button>
-      <Tool icon={X} label="取消修改" onClick={() => { setEditing(false); setError('') }}/>
+      <button className="ah-tool" type="submit" aria-label={en ? 'Apply path' : '应用路径'} disabled={!draft.trim()}><Check size={16}/></button>
+      <Tool icon={X} label={en ? 'Cancel editing' : '取消修改'} onClick={() => { setEditing(false); setError('') }}/>
     </form> : <>
-      <button className="ah-project-name" title={cwd || '选择项目目录'} onClick={pick}>
-        <FolderOpen size={21} /><span className="ah-cut">{basename(cwd) || '选择项目目录'}</span><ChevronDown size={16}/>
+      <button className="ah-project-name" title={cwd || (en ? 'Choose project folder' : '选择项目目录')} onClick={pick}>
+        <FolderOpen size={21} /><span className="ah-cut">{basename(cwd) || (en ? 'Choose project folder' : '选择项目目录')}</span><ChevronDown size={16}/>
       </button>
-      <button className="ah-path" title="编辑项目路径" onClick={edit}>
-        <span className="ah-cut" dir="ltr">{cwd || '输入目录路径'}</span><Pencil size={12}/>
+      <button className="ah-path" title={en ? 'Edit project path' : '编辑项目路径'} onClick={edit}>
+        <span className="ah-cut" dir="ltr">{cwd || (en ? 'Enter directory path' : '输入目录路径')}</span><Pencil size={12}/>
       </button>
-      <select className="ah-project-select" aria-label="选择项目" title="从已知项目中选择"
+      <select className="ah-project-select" aria-label={en ? 'Select project' : '选择项目'} title={en ? 'Choose from known projects' : '从已知项目中选择'}
         value={cwd || ''} onChange={event => { if (event.target.value) workspace.project(event.target.value) }}>
-        {!cwd && <option value="">选择项目…</option>}
+        {!cwd && <option value="">{en ? 'Select project…' : '选择项目…'}</option>}
         {projects.map(path => <option key={path} value={path}>{basename(path) || path} · {path}</option>)}
       </select>
     </>}
@@ -68,66 +71,90 @@ function ProjectPicker({ workspace, cwd, projects = [] }) {
   </div>
 }
 
-function Group({ items, selected, workspace, onOpen, agents, searching, duplicate, sort, expanded, selecting, picked, toggle }) {
+function Group({ items, selected, workspace, onOpen, agents, searching, duplicate, sort, expanded, selecting, picked, toggle, lang = 'zh', labels: agentLabels }) {
+  const en = lang === 'en'
+  const tipLabels = agentLabels || labels
   const [showAll, setShowAll] = useState(false)
   const { cwd, project } = items[0]
   const key = keyOf(cwd)
   const visible = searching || showAll ? items : items.slice(0, selected ? 6 : 3)
-  const name = duplicate ? cwd : basename(cwd) || project || '未关联项目'
+  const name = duplicate ? cwd : basename(cwd) || project || (en ? 'Unassigned project' : '未关联项目')
   const summary = <><Folder size={15}/><span className="ah-cut">{name}</span><span className="ah-count">{items.length}</span></>
   return <section className="ah-group" {...sort?.target}>
     <div className="ah-group-top">
       {searching ? <span className="ah-match-project" title={cwd}>{summary}</span> : <>
-        <Tool icon={GripVertical} className="ah-grip" label={'移动项目 ' + name} {...sort.handle}/>
+        <Tool icon={GripVertical} className="ah-grip" label={(en ? 'Move project ' : '移动项目 ') + name} {...sort.handle}/>
         <button className="ah-group-toggle" aria-expanded={expanded} title={cwd} onClick={() => workspace.toggleGroup(key)}>
           {expanded ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}{summary}
         </button>
       </>}
-      {selected ? <span className="ah-current">当前项目</span> : cwd &&
-        <Tool icon={FolderOpen} label={'切换到 ' + cwd} onClick={() => workspace.project(cwd)}/>}
+      {selected ? <span className="ah-current">{en ? 'Current project' : '当前项目'}</span> : cwd &&
+        <Tool icon={FolderOpen} label={(en ? 'Switch to ' : '切换到 ') + cwd} onClick={() => workspace.project(cwd)}/>}
     </div>
     {(searching || expanded) && visible.map(item => {
       const available = agents[item.agent] !== false && item.cwd
-      const tip = !item.cwd ? '缺少原始工作目录' : !available ? labels[item.agent] + ' 未安装' : labels[item.agent] + ' · ' + item.title
+      const tip = !item.cwd ? (en ? 'Missing original working directory' : '缺少原始工作目录') : !available ? (tipLabels[item.agent] || item.agent) + (en ? ' not installed' : ' 未安装') : (tipLabels[item.agent] || item.agent) + ' · ' + item.title
       const key = item.agent + ':' + item.id
       const checked = selecting && picked.has(key)
-      return <button className="ah-record" key={key} title={tip} aria-label={labels[item.agent] + ' · ' + item.title}
+      return <button className="ah-record" key={key} title={tip} aria-label={(tipLabels[item.agent] || item.agent) + ' · ' + item.title}
         disabled={!selecting && !available} aria-pressed={selecting ? checked : undefined} data-selected={checked || undefined}
         {...(selecting ? {} : sessionTrigger(workspace, item))}
         onClick={() => selecting ? toggle(item) : onOpen({ ...item, resumeId: item.id })}>
         {selecting && <span className="ah-check" data-checked={checked || undefined} aria-hidden="true">{checked ? '✓' : ''}</span>}
         <Brand agent={item.agent} size={21}/><span className="ah-cut">{item.title}</span>
-        <span className="ah-agent-label">{labels[item.agent]}</span><time>{age(item.updatedAt)}</time>
+        <span className="ah-agent-label">{tipLabels[item.agent] || item.agent}</span><time>{age(item.updatedAt, lang)}</time>
         {!selecting && <ArrowUpRight size={15} className="ah-enter"/>}
       </button>
     })}
     {expanded && items.length > visible.length &&
-      <button className="ah-more" onClick={() => setShowAll(true)}>另有 {items.length - visible.length} 条会话 <ChevronDown size={13}/></button>}
+      <button className="ah-more" onClick={() => setShowAll(true)}>{en ? (items.length - visible.length) + ' more sessions' : '另有 ' + (items.length - visible.length) + ' 条会话'} <ChevronDown size={13}/></button>}
   </section>
 }
 
-function ProfilePicker({ agent, workspace, state }) {
+function PresetPicker({ agent, workspace, state }) {
+  const entry = state.launchConfigs?.[agent]
+  const presets = entry?.presets || []
+  if (!presets.length) return null
+  const activeId = entry.activeId || ''
+  const active = presets.find(item => item.id === activeId)
+  const lang = state.language === 'en'
+  return <div className="ah-profile ah-preset-pick" data-danger={active?.dangerous || undefined}>
+    <span>{lang ? 'Preset' : '启动预设'}{active?.dangerous && <ShieldAlert size={11}/>}</span>
+    <select aria-label={labels[agent] + (lang ? ' launch preset' : ' 启动预设')} value={activeId}
+      title={active?.dangerous ? (lang ? 'Warning: this preset may skip confirmations or expand permissions.' : '注意：该预设可能跳过确认或放开权限') : (lang ? 'Extra arguments and environment variables for new terminals' : '新启动终端追加的参数和环境变量')}
+      onChange={event => workspace.setActivePreset(agent, event.target.value)}>
+      <option value="">{lang ? 'Default' : '默认启动'}</option>
+      {presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}{preset.dangerous ? (lang ? ' · Dangerous' : ' · 危险') : ''}</option>)}
+    </select>
+  </div>
+}
+
+function ProfilePicker({ agent, workspace, state, cwd }) {
   const profiles = state.profiles.filter(p => p.agent === agent)
-  const selected = state.choices[agent] || ''
+  const bound = workspace.projectProfileId?.(agent, cwd) || ''
+  const selected = workspace.effectiveProfileId ? workspace.effectiveProfileId(agent, cwd) : (state.choices[agent] || '')
+  const switchRows = profiles.filter(profile => !profile.local)
+  const switchCurrent = switchRows.find(profile => profile.current)
   const stale = selected && !profiles.some(p => p.id === selected && p.available)
+  const lang = state.language === 'en'
   return <div className="ah-profile">
-    <span>服务商</span>
-    <select aria-label={labels[agent] + ' 服务商'} value={selected}
-      title="使用原有登录会沿用 CLI 自身配置。选择服务商只影响之后打开的终端。" disabled={state.loadingProfiles}
-      onChange={event => workspace.chooseProfile(agent, event.target.value)}>
-      <option value="">使用原有登录</option>
-      {stale && <option value={selected} disabled>配置不可用，请重选</option>}
+    <span>{lang ? 'Provider' : '服务商'}{bound && <em className="ah-bound-tag" title={lang ? 'Bound to the current project' : '已绑定当前项目'}>{lang ? 'project' : '项目绑定'}</em>}</span>
+    <select aria-label={labels[agent] + (lang ? ' provider' : ' 服务商')} value={selected}
+      title={lang ? 'Use existing login keeps CLI config. Provider changes apply to terminals started afterwards.' : '使用原有登录会沿用 CLI 自身配置。选择服务商只影响之后打开的终端。'} disabled={state.loadingProfiles}
+      onChange={event => { const id = event.target.value; if (bound) workspace.bindProjectProfile(agent, cwd, id); else workspace.chooseProfile(agent, id) }}>
+      <option value="">{switchRows.length ? (lang ? 'Follow current config' : '跟随当前配置') : (lang ? 'Use existing login' : '使用原有登录')}{switchCurrent ? ' · CC Switch: ' + switchCurrent.name : ''}</option>
+      {stale && <option value={selected} disabled>{lang ? 'Unavailable, please reselect' : '配置不可用，请重选'}</option>}
       {[true, false].map(local => {
         const rows = profiles.filter(p => !!p.local === local && (!stale || p.id !== selected))
-        return rows.length ? <optgroup key={String(local)} label={local ? '本地配置' : 'CC Switch'}>
-          {rows.map(p => <option value={p.id} key={p.id} disabled={!p.available}>
-            {p.name}{p.current ? ' · 当前' : ''}{!p.available ? ' · 不支持直连' : ''}
+        return rows.length ? <optgroup key={String(local)} label={local ? (lang ? 'Local profiles' : '本地配置') : 'CC Switch'}>
+          {rows.map(p => <option value={p.id} key={p.id} disabled={!p.available || p.needsKey}>
+            {p.name}{p.current ? (lang ? ' · current' : ' · 当前') : ''}{p.needsKey ? (lang ? ' · API key required' : ' · 需重填密钥') : !p.available ? (lang ? ' · proxy/login required' : ' · 不支持直连') : ''}
           </option>)}
         </optgroup> : null
       })}
     </select>
-    <button type="button" className="ah-manage" onClick={() => workspace.manageProviders(agent)}>管理服务商</button>
-    <Tool icon={RefreshCw} label={'刷新 ' + labels[agent] + ' 配置'} disabled={state.loadingProfiles}
+    <button type="button" className="ah-manage" onClick={() => workspace.manageProviders(agent)}>{lang ? 'Providers' : '管理服务商'}</button>
+    <Tool icon={RefreshCw} label={(lang ? 'Refresh ' : '刷新 ') + labels[agent] + (lang ? ' profiles' : ' 配置')} disabled={state.loadingProfiles}
       className={state.loadingProfiles ? 'ah-refreshing' : ''} onClick={() => workspace.refreshProfiles()}/>
   </div>
 }
@@ -142,7 +169,11 @@ function highlightText(text, terms) {
 }
 
 export function Launcher({ workspace, state, open, drawer }) {
+  const lang = state.language === 'en' ? 'en' : 'zh'
+  const en = lang === 'en'
+  const t = (zh, text) => en ? text : zh
   const { cwd, agents, history, errors, previous, busy } = state
+  const updateAvailable = !!state.pluginUpdateInfo?.updateAvailable
   const agentList = state.agentList?.length ? state.agentList : fallbackAgents
   const { query, local, named, provider } = state.filters
   const search = useRef(null)
@@ -155,19 +186,7 @@ export function Launcher({ workspace, state, open, drawer }) {
   const [notice, setNotice] = useState('')
   const [contentSearch, setContentSearch] = useState({ query: '', loading: false, items: [], total: 0, truncated: false, error: '' })
   const [trashOpen, setTrashOpen] = useState(false)
-  const [pluginInfo, setPluginInfo] = useState(null)
-  const [copiedPlugin, setCopiedPlugin] = useState(false)
-  useEffect(() => {
-    let live = true
-    const timer = setTimeout(async () => {
-      try {
-        const result = await workspace.pluginUpdate?.(false)
-        if (live && result) setPluginInfo(result)
-      } catch { /* keep launcher clean on old hosts/offline */ }
-    }, 400)
-    return () => { live = false; clearTimeout(timer) }
-  }, [workspace])
-  const pluginCommand = pluginInfo?.command || 'dsh plugin --profile web update dsh-uat'
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const searchSeq = useRef(0)
   useEffect(() => {
     const text = query.trim()
@@ -204,7 +223,7 @@ export function Launcher({ workspace, state, open, drawer }) {
   function runBatch(changes) {
     if (!picked.size) return
     workspace.batchSessions([...picked], changes)
-    setNotice('已处理 ' + picked.size + ' 条会话')
+    setNotice(t('已处理 ' + picked.size + ' 条会话', 'Updated ' + picked.size + ' session(s)'))
     exitSelect()
   }
   async function runDelete() {
@@ -214,7 +233,7 @@ export function Launcher({ workspace, state, open, drawer }) {
       const items = history.filter(item => picked.has(item.agent + ':' + item.id))
       const result = await workspace.deleteSessions(items)
       if (result.errors?.length) setNotice(result.errors.join('；'))
-      else { setNotice('已删除 ' + result.deleted + ' 条会话'); exitSelect() }
+      else { setNotice(t('已删除 ' + result.deleted + ' 条会话', 'Deleted ' + result.deleted + ' session(s)')); exitSelect() }
     } finally { setBatchBusy(false); setConfirmDelete(false) }
   }
   const available = agentList.filter(agent => agent.available !== false)
@@ -313,15 +332,14 @@ export function Launcher({ workspace, state, open, drawer }) {
     target.scrollIntoView({ block: 'nearest' })
   }
   return <div className={'ah-launcher' + (drawer ? ' ah-drawer' : '')} onKeyDown={navigateResults}>
-    <ProjectPicker key={provider} workspace={workspace} cwd={cwd} projects={knownProjects}/>
-    <div className="ah-agent-heading"><strong>智能体</strong><span>{available.length}</span>
-      {pluginInfo && <span className="ah-plugin-pill" data-update={pluginInfo.updateAvailable || undefined}
-        title={pluginInfo.error ? pluginInfo.error : pluginInfo.updateAvailable ? '发现插件新版本 ' + pluginInfo.latest : '当前插件版本'}>
-        {pluginInfo.updateAvailable ? '有新版本 v' + pluginInfo.latest : 'dsh-Uat v' + pluginInfo.current}
-      </span>}
-      <button className="ah-link" type="button" onClick={() => workspace.apps.agents()}><Plus size={15}/>管理智能体</button>
+    <ProjectPicker key={provider} workspace={workspace} cwd={cwd} projects={knownProjects} lang={lang}/>
+    <div className="ah-agent-heading"><strong>{t('智能体', 'Agents')}{updateAvailable && <i className="ah-red-dot" title={t('发现插件新版本', 'Plugin update available')} aria-label={t('发现插件新版本', 'Plugin update available')}/>}</strong><span>{available.length}</span>
+      <span className="ah-agent-tools">
+        <button className="ah-link" type="button" title={t('打开设置', 'Open settings')} onClick={() => setSettingsOpen(true)}><Settings size={14}/>{t('设置', 'Settings')}{updateAvailable && <i className="ah-red-dot ah-red-dot-btn" title={t('发现插件新版本', 'Plugin update available')}/>}</button>
+        <button className="ah-link" type="button" onClick={() => workspace.apps.agents()}><Plus size={15}/>{t('管理智能体', 'Manage agents')}</button>
+      </span>
     </div>
-    {!available.length && <button className="ah-command" type="button" onClick={() => workspace.apps.agents()}>安装或添加智能体</button>}
+    {!available.length && <button className="ah-command" type="button" onClick={() => workspace.apps.agents()}>{t('安装或添加智能体', 'Install or add an agent')}</button>}
     <div className="ah-launch-buttons">
       {(provider ? [provider] : available.map(item => item.id)).map(agent => {
         const meta = agentList.find(item => item.id === agent)
@@ -330,66 +348,60 @@ export function Launcher({ workspace, state, open, drawer }) {
         return <div key={agent} className="ah-start">
           <button className="ah-launch" disabled={(!cwd && !missing) || (missing && !installable)}
           onClick={() => missing ? installable && workspace.apps.show(agent) : open({ agent, cwd })}
-          title={missing ? (installable ? '在应用中心安装 ' + (labels[agent] || agent) : '未找到命令：' + (labels[agent] || agent)) : !cwd ? '请先选择项目目录' : '新建 ' + (labels[agent] || agent) + ' 会话'}>
+          title={missing ? (installable ? t('在应用中心安装 ', 'Install in App Center: ') + (labels[agent] || agent) : t('未找到命令：', 'Command not found: ') + (labels[agent] || agent)) : !cwd ? t('请先选择项目目录', 'Choose a project folder first') : t('新建 ', 'New ') + (labels[agent] || agent) + t(' 会话', ' session')}>
           <Brand agent={agent} size={drawer ? 24 : 34}/><span className="ah-cut">{labels[agent] || agent}</span>
-          {missing ? <small>{installable ? '去安装' : '未安装'}</small> : <Plus size={17}/>}
+          {missing ? <small>{installable ? t('去安装', 'Install') : t('未安装', 'Not installed')}</small> : <Plus size={17}/>}
           </button>
-          {['claude', 'codex', 'opencode', 'pi', 'qwen'].includes(agent) && <ProfilePicker agent={agent} workspace={workspace} state={state}/>}
+          {['claude', 'codex', 'opencode', 'pi', 'qwen'].includes(agent) && <ProfilePicker agent={agent} workspace={workspace} state={state} cwd={cwd}/>}
+          <PresetPicker agent={agent} workspace={workspace} state={state}/>
         </div>
       })}
     </div>
     {state.profileError && <div className="ah-profile-error" role="alert">{state.profileError}</div>}
-    {pluginInfo?.updateAvailable && <div className="ah-plugin-banner" role="status">
-      <span>发现 dsh-Uat 新版本：v{pluginInfo.current} → <strong>v{pluginInfo.latest}</strong></span>
-      <code>{pluginCommand}</code>
-      <button type="button" className="ah-link" onClick={() => {
-        try { void navigator.clipboard?.writeText(pluginCommand).then(() => setCopiedPlugin(true)).catch(() => {}) } catch { /* ignore */ }
-      }}>{copiedPlugin ? '已复制' : '复制更新命令'}</button>
-    </div>}
     {previousTabs.length > 0 && <div className="ah-previous">
-      <div className="ah-section"><History size={15}/>上次打开<span className="ah-space"/>
-      <Tool label="清除上次打开列表" icon={X} onClick={() => workspace.forget(provider)}/></div>
-      {previousTabs.map((t, i) => <button className="ah-record" key={i} disabled={agents[t.agent] === false}
-        title={t.cwd} onClick={() => open(t, null, t)}>
-        <Brand agent={t.agent}/><span className="ah-cut">{t.title}</span>
-        <time>{t.resumeId ? '续聊' : '重新启动'}</time><ArrowUpRight size={14}/>
+      <div className="ah-section"><History size={15}/>{t('上次打开', 'Recently opened')}<span className="ah-space"/>
+      <Tool label={t('清除上次打开列表', 'Clear recently opened')} icon={X} onClick={() => workspace.forget(provider)}/></div>
+      {previousTabs.map((item, i) => <button className="ah-record" key={i} disabled={agents[item.agent] === false}
+        title={item.cwd} onClick={() => open(item, null, item)}>
+        <Brand agent={item.agent}/><span className="ah-cut">{item.title}</span>
+        <time>{item.resumeId ? t('续聊', 'Resume') : t('重新启动', 'Restart')}</time><ArrowUpRight size={14}/>
       </button>)}
     </div>}
-    <div className="ah-section">最近会话<span className="ah-space"/>
-      <button type="button" className="ah-link" onClick={() => setTrashOpen(true)}>回收站</button>
-      {history.length > 0 && <button type="button" className="ah-link" onClick={() => selecting ? exitSelect() : setSelecting(true)}>{selecting ? '完成' : '多选'}</button>}
-      <Tool icon={RefreshCw} label="刷新会话" disabled={busy} className={busy ? 'ah-refreshing' : ''} onClick={() => workspace.refresh(true)}/>
+    <div className="ah-section">{t('最近会话', 'Recent sessions')}<span className="ah-space"/>
+      <button type="button" className="ah-link" onClick={() => setTrashOpen(true)}>{t('回收站', 'Trash')}</button>
+      {history.length > 0 && <button type="button" className="ah-link" onClick={() => selecting ? exitSelect() : setSelecting(true)}>{selecting ? t('完成', 'Done') : t('多选', 'Select')}</button>}
+      <Tool icon={RefreshCw} label={t('刷新会话', 'Refresh sessions')} disabled={busy} className={busy ? 'ah-refreshing' : ''} onClick={() => workspace.refresh(true)}/>
     </div>
     {selecting && <div className="ah-batch-bar">
-      <span>已选 {picked.size} 项</span><span className="ah-space"/>
-      <button type="button" className="ah-link" disabled={!picked.size || batchBusy} onClick={() => runBatch({ archived: true })}>归档</button>
-      <button type="button" className="ah-link" disabled={!picked.size || batchBusy} onClick={() => runBatch({ pinned: true })}>置顶</button>
+      <span>{t('已选 ' + picked.size + ' 项', picked.size + ' selected')}</span><span className="ah-space"/>
+      <button type="button" className="ah-link" disabled={!picked.size || batchBusy} onClick={() => runBatch({ archived: true })}>{t('归档', 'Archive')}</button>
+      <button type="button" className="ah-link" disabled={!picked.size || batchBusy} onClick={() => runBatch({ pinned: true })}>{t('置顶', 'Pin')}</button>
       <button type="button" className="ah-link ah-danger-link" disabled={!picked.size || batchBusy}
-        onClick={() => confirmDelete ? void runDelete() : setConfirmDelete(true)}>{confirmDelete ? '确认删除 ' + picked.size + ' 项' : '删除'}</button>
-      {confirmDelete && <button type="button" className="ah-link" onClick={() => setConfirmDelete(false)}>取消</button>}
+        onClick={() => confirmDelete ? void runDelete() : setConfirmDelete(true)}>{confirmDelete ? t('确认删除 ' + picked.size + ' 项', 'Confirm delete ' + picked.size) : t('删除', 'Delete')}</button>
+      {confirmDelete && <button type="button" className="ah-link" onClick={() => setConfirmDelete(false)}>{t('取消', 'Cancel')}</button>}
     </div>}
     {notice && <div className="ah-batch-note" role="status">{notice}</div>}
     <div className="ah-filters">
-      <select className="ah-filter-agent" aria-label="按智能体筛选会话" title="按智能体筛选下方会话"
+      <select className="ah-filter-agent" aria-label={t('按智能体筛选会话', 'Filter sessions by agent')} title={t('按智能体筛选下方会话', 'Filter sessions below by agent')}
         value={provider} onChange={event => workspace.setProviderFilter(event.target.value)}>
-        <option value="">全部智能体</option>
+        <option value="">{t('全部智能体', 'All agents')}</option>
         {available.map(item => <option key={item.id} value={item.id}>{labels[item.id] || item.label || item.id}</option>)}
         {provider && !available.some(item => item.id === provider) && <option value={provider}>{labels[provider] || provider}</option>}
       </select>
       <div className="ah-query"><Search size={15}/>
-        <input ref={search} type="text" aria-label="搜索会话或项目" placeholder="搜索会话、项目或对话内容" value={query}
+        <input ref={search} type="text" aria-label={t('搜索会话或项目', 'Search sessions or projects')} placeholder={t('搜索会话、项目或对话内容', 'Search sessions, projects or messages')} value={query}
           onChange={e => workspace.filter({ query: e.target.value })}/>
-        {query && <Tool icon={X} label="清空搜索" onClick={() => { workspace.filter({ query: '' }); search.current.focus() }}/>}
+        {query && <Tool icon={X} label={t('清空搜索', 'Clear search')} onClick={() => { workspace.filter({ query: '' }); search.current.focus() }}/>}
       </div>
       <div className="ah-toggles">
-        <Tool label="仅当前项目" icon={Folder} aria-pressed={local} disabled={!cwd} onClick={() => workspace.filter({ local: !local })}/>
-        <Tool label="仅已命名会话" icon={Star} aria-pressed={named} onClick={() => workspace.filter({ named: !named })}/>
+        <Tool label={t('仅当前项目', 'Current project only')} icon={Folder} aria-pressed={local} disabled={!cwd} onClick={() => workspace.filter({ local: !local })}/>
+        <Tool label={t('仅已命名会话', 'Named sessions only')} icon={Star} aria-pressed={named} onClick={() => workspace.filter({ named: !named })}/>
       </div>
     </div>
     {errors.map((error, i) => <div className="ah-error" key={i} role="alert">{error}</div>)}
-    {query.trim() && <section className="ah-search-results" aria-label="对话内容匹配">
-      <div className="ah-search-head"><Search size={14}/><strong>对话内容匹配</strong>
-        <span>{contentSearch.loading ? '搜索中…' : contentSearch.error ? '' : contentSearch.total > 0 ? contentSearch.total + ' 条' + (contentSearch.truncated ? '（显示前 ' + contentSearch.items.length + ' 条）' : '') : '无匹配'}</span>
+    {query.trim() && <section className="ah-search-results" aria-label={t('对话内容匹配', 'Message matches')}>
+      <div className="ah-search-head"><Search size={14}/><strong>{t('对话内容匹配', 'Message matches')}</strong>
+        <span>{contentSearch.loading ? t('搜索中…', 'Searching…') : contentSearch.error ? '' : contentSearch.total > 0 ? contentSearch.total + t(' 条', ' matches') + (contentSearch.truncated ? t('（显示前 ' + contentSearch.items.length + ' 条）', ' (showing first ' + contentSearch.items.length + ')') : '') : t('无匹配', 'No matches')}</span>
       </div>
       {contentSearch.error && <div className="ah-search-error" role="alert">{contentSearch.error}</div>}
       {contentSearch.items.map(item => {
@@ -402,7 +414,7 @@ export function Launcher({ workspace, state, open, drawer }) {
             <span className="ah-search-title"><span className="ah-cut">{highlightText(item.title, terms)}</span><em>{labels[item.agent] || item.agent}</em></span>
             <small className="ah-search-snippet">{highlightText(item.snippet || '', terms)}</small>
           </span>
-          <span className="ah-search-meta">{item.matches ? item.matches + ' 处' : ''}{item.updatedAt ? <time>{age(item.updatedAt)}</time> : null}</span>
+          <span className="ah-search-meta">{item.matches ? item.matches + t(' 处', ' hits') : ''}{item.updatedAt ? <time>{age(item.updatedAt, lang)}</time> : null}</span>
           <ArrowUpRight size={15} className="ah-enter"/>
         </button>
       })}
@@ -410,11 +422,11 @@ export function Launcher({ workspace, state, open, drawer }) {
     {groups.map(([key, items], i) => <Group key={key} items={items} agents={agents} selected={key === keyOf(cwd)}
       expanded={expanded.includes(key)} sort={searching ? null : sortProps(key, i)}
       searching={searching} workspace={workspace} onOpen={open} duplicate={names.indexOf(names[i]) !== names.lastIndexOf(names[i])}
-      selecting={selecting} picked={picked} toggle={toggleItem}/>)}
-    {!groups.length && <div role="status" className="ah-empty">{busy ? '正在读取会话…' : query || named || local ? '没有符合条件的会话' : errors.length ? '会话加载失败' : '暂无本地会话'}
-      {!busy && (query || named || local) && <button className="ah-link" onClick={() => workspace.filter()}>清除筛选</button>}
+      selecting={selecting} picked={picked} toggle={toggleItem} lang={lang}/>)}
+    {!groups.length && <div role="status" className="ah-empty">{busy ? t('正在读取会话…', 'Loading sessions…') : query || named || local ? t('没有符合条件的会话', 'No matching sessions') : errors.length ? t('会话加载失败', 'Failed to load sessions') : t('暂无本地会话', 'No local sessions')}
+      {!busy && (query || named || local) && <button className="ah-link" onClick={() => workspace.filter()}>{t('清除筛选', 'Clear filters')}</button>}
     </div>}
-    {pluginInfo && !pluginInfo.updateAvailable && !pluginInfo.error && <div className="ah-plugin-version">{pluginInfo.name || 'dsh-Uat'} v{pluginInfo.current} · 已是最新</div>}
-    {trashOpen && <TrashDialog workspace={workspace} onClose={() => setTrashOpen(false)}/>}
+    {trashOpen && <TrashDialog workspace={workspace} onClose={() => setTrashOpen(false)} lang={lang}/>}
+    {settingsOpen && <SettingsDialog workspace={workspace} onClose={() => setSettingsOpen(false)}/>}
   </div>
 }

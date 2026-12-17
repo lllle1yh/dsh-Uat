@@ -164,6 +164,12 @@
 .ah-host { flex:1 1 0; min-height:0 }
 .ah-status { position:relative; z-index:2; height:33px; flex:0 0 33px; border-top:1px solid var(--line); background:var(--bg); gap:7px; padding:0 10px 0 16px; color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden }
 .ah-status .ah-tool { height:23px; width:24px }
+.ah-status-state { display:inline-flex; align-items:center; height:19px; padding:0 7px; border-radius:999px; background:var(--quiet); color:var(--muted); font-size:10.5px; font-weight:500; line-height:1; }
+.ah-status-state[data-state=running] { background:color-mix(in srgb, #2f9e44 13%, transparent); color:#237a52 }
+.ah-status-state[data-state=starting], .ah-status-state[data-state=reconnecting] { background:color-mix(in srgb, #c4933c 15%, transparent); color:#8a611f }
+.ah-status-state[data-state=error] { background:color-mix(in srgb, var(--red) 13%, transparent); color:var(--red) }
+.ah-status-state[data-state=exited], .ah-status-state[data-state=suspended] { color:var(--muted) }
+.ah-status .ah-divider { margin:0 1px }
 .ah-status .ah-tool svg { width:14px }
 .ah-root .ah-font { padding:3px; font-variant-numeric:tabular-nums }
 .ah-theme-picker { position:relative; display:inline-flex; flex:none; min-width:0 }
@@ -376,3 +382,34 @@ header:has(> .ah-unified-mount[data-blank=true]) { border-bottom:.5px solid var(
 .ah-utab-wrap[data-dragging=true] { opacity:.55; }
 .ah-utab-wrap[data-drop=before] { box-shadow:-2px 0 0 var(--blue); }
 .ah-utab-wrap[data-drop=after] { box-shadow:2px 0 0 var(--blue); }
+
+.ah-profile .ah-bound-tag { margin-left:4px; padding:1px 5px; border-radius:4px; background:var(--wash); color:var(--blue); font-size:10px; font-style:normal }
+.ah-profile[data-danger=true] span { color:var(--red) }
+.ah-preset-pick select { color:var(--muted) }
+.ah-broadcast { margin:auto; width:min(520px,94vw); max-height:86dvh; padding:18px 20px; box-sizing:border-box; background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 50px #0002; overflow:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:10px }
+.ah-broadcast::backdrop { background:#17233740 }
+.ah-broadcast header { display:flex; align-items:center; gap:7px; margin:0 }
+.ah-broadcast header strong { flex:1; font-size:15px }
+.ah-broadcast-hint { margin:0; color:var(--muted); font-size:12px; line-height:1.55 }
+.ah-broadcast-targets { display:grid; gap:4px; max-height:30dvh; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:6px }
+.ah-broadcast-target { display:flex; align-items:center; gap:7px; padding:5px 6px; border-radius:6px; font-size:12.5px; cursor:pointer; min-width:0 }
+.ah-broadcast-target[data-disabled=true] { opacity:.5; cursor:default }
+.ah-broadcast-target input { margin:0; accent-color:var(--blue) }
+.ah-broadcast-target small { margin-left:auto; color:var(--muted); font-size:11px; white-space:nowrap }
+.ah-broadcast-empty { color:var(--muted); font-size:12px; padding:8px }
+.ah-broadcast textarea { width:100%; box-sizing:border-box; resize:vertical; min-height:84px; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit; font-size:13px; line-height:1.5 }
+.ah-broadcast-options { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:12px; color:var(--muted) }
+.ah-broadcast-options label { display:inline-flex; align-items:center; gap:5px; cursor:pointer }
+.ah-broadcast-options input { margin:0; accent-color:var(--blue) }
+.ah-broadcast footer { display:flex; justify-content:flex-end; gap:8px; margin:0 }
+.ah-broadcast footer button { display:inline-flex; align-items:center; gap:5px; padding:6px 12px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--ink); font:inherit; font-size:12.5px; cursor:pointer }
+.ah-broadcast footer .ah-primary { background:var(--blue); border-color:var(--blue); color:#fff }
+.ah-broadcast footer button:disabled { opacity:.5; cursor:default }
+
+.ah-root .ah-agent-heading .ah-agent-tools { margin-left:auto; display:inline-flex; align-items:center; gap:10px; flex:none }
+.ah-root .ah-agent-heading .ah-agent-tools .ah-link { margin-left:0; position:relative }
+.ah-red-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:#e5484d; margin-left:4px; vertical-align:middle; flex:none; box-shadow:0 0 0 1.5px var(--bg) }
+.ah-red-dot-btn { margin-left:1px; vertical-align:top }
+[data-conversation-tabs] button[data-ah-update="true"] { position:relative }
+[data-conversation-tabs] button[data-ah-update="true"]::after { content:''; position:absolute; top:4px; right:2px; width:6px; height:6px; border-radius:50%; background:#e5484d; pointer-events:none }
+.ah-settings-version { font-size:11px; color:var(--muted); margin-left:2px; padding:1px 6px; border:1px solid var(--line); border-radius:5px; font-variant-numeric:tabular-nums }

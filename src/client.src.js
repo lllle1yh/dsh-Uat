@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Minus, PanelLeft, Plus, RotateCcw, Settings2, SquareTerminal, X } from 'lucide-react'
+import { Megaphone, Minus, PanelLeft, Plus, RotateCcw, Send, Settings2, SquareTerminal, X } from 'lucide-react'
 import xtermCss from '@xterm/xterm/css/xterm.css'
 import styles from './panel.css'
 import { Brand, DshLogo, labels } from './brand.jsx'
@@ -15,10 +15,13 @@ import appStyles from './app-center.css'
 import sessionStyles from './session-menu.css'
 import { sessionTrigger } from './session-menu.jsx'
 import { TerminalThemePicker } from './terminal-theme-picker.jsx'
+import settingsStyles from './settings-dialog.css'
 
 const PANEL_ID = 'dsh-uat'
 function folderLabel(path) { return String(path || '').split(/[\\/]/).filter(Boolean).pop() || path || '' }
 const statuses = { starting: '启动中', running: '运行中', reconnecting: '重连中', exited: '已退出', error: '连接失败', attached: '已停靠', hidden: '已收起', existing: '独立窗口', independent: '已分离', choices: '选择窗口', closing: '正在关闭', suspended: '待恢复' }
+const statusesEn = { starting: 'Starting', running: 'Running', reconnecting: 'Reconnecting', exited: 'Exited', error: 'Failed', attached: 'Attached', hidden: 'Hidden', existing: 'Window', independent: 'Detached', choices: 'Chooser', closing: 'Closing', suspended: 'Suspended' }
+const statusText = (status, lang) => (lang === 'en' ? statusesEn[status] : statuses[status]) || status
 
 function nativeViewButtons() {
   const lists = [...document.querySelectorAll('[data-conversation-tabs]')]
@@ -185,15 +188,63 @@ function LegacyMainRedirect({ selectPanel }) {
   return null
 }
 
-function CloseConfirm({ closing, onClose, onConfirm }) {
+function CloseConfirm({ closing, onClose, onConfirm, lang }) {
   const dialog = useRef(null)
+  const en = lang === 'en'
   useLayoutEffect(() => { dialog.current?.showModal() }, [])
   const dismiss = () => { dialog.current?.close(); onClose() }
   return <dialog ref={dialog} className="ah-confirm" aria-labelledby="ah-close-title" onCancel={dismiss}>
-    <strong id="ah-close-title">关闭终端？</strong>
-    <p>将结束「{closing.title}」中的 {labels[closing.agent]} 进程。</p>
-    <div><button className="ah-command" autoFocus onClick={dismiss}>取消</button>
-      <button className="ah-command ah-danger" onClick={() => { onConfirm(); dismiss() }}>结束并关闭</button></div>
+    <strong id="ah-close-title">{en ? 'Close terminal?' : '关闭终端？'}</strong>
+    <p>{en ? 'This will end the ' + labels[closing.agent] + ' process in "' + closing.title + '".' : '将结束「' + closing.title + '」中的 ' + labels[closing.agent] + ' 进程。'}</p>
+    <div><button className="ah-command" autoFocus onClick={dismiss}>{en ? 'Cancel' : '取消'}</button>
+      <button className="ah-command ah-danger" onClick={() => { onConfirm(); dismiss() }}>{en ? 'End and close' : '结束并关闭'}</button></div>
+  </dialog>
+}
+
+function BroadcastDialog({ workspace, tabs, onClose, lang }) {
+  const en = lang === 'en'
+  const t = (zh, text) => en ? text : zh
+  const dialog = useRef(null)
+  const [picked, setPicked] = useState(() => new Set(tabs.filter(tab => !['suspended', 'exited', 'error'].includes(tab.status)).map(tab => tab.id)))
+  const [text, setText] = useState('')
+  const [enter, setEnter] = useState(true)
+  const [result, setResult] = useState(null)
+  useLayoutEffect(() => { dialog.current?.showModal() }, [])
+  const dismiss = () => { dialog.current?.close(); onClose() }
+  function toggle(id) {
+    setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
+    setResult(null)
+  }
+  function send() {
+    const data = text.trim()
+    if (!data || !picked.size) return
+    const outcome = workspace.broadcast([...picked], data, enter)
+    setResult({ sent: outcome.sent.length, skipped: outcome.skipped.length })
+    if (outcome.sent.length) setText('')
+  }
+  const selectable = tabs.filter(tab => !['suspended', 'exited', 'error'].includes(tab.status))
+  return <dialog ref={dialog} className="ah-broadcast" aria-labelledby="ah-broadcast-title" onCancel={event => { event.preventDefault(); dismiss() }}>
+    <header><Megaphone size={17}/><strong id="ah-broadcast-title">{t('批量广播', 'Broadcast to terminals')}</strong>
+      <button type="button" className="ah-utab-close" aria-label={t('关闭', 'Close')} onClick={dismiss}><X size={15}/></button></header>
+    <p className="ah-broadcast-hint">{t('将同一段文本发送到选中的运行中终端，并在末尾追加回车。发送前请确认目标终端当前不处于敏感操作中。', 'Sends the same text to the selected running terminals and appends Enter. Make sure none of them is in the middle of a sensitive operation.')}</p>
+    <div className="ah-broadcast-targets">
+      {tabs.map(tab => {
+        const available = !['suspended', 'exited', 'error'].includes(tab.status)
+        return <label key={tab.id} className="ah-broadcast-target" data-disabled={!available || undefined}>
+          <input type="checkbox" checked={picked.has(tab.id)} disabled={!available} onChange={() => toggle(tab.id)}/>
+          <Brand agent={tab.agent} size={17}/><span className="ah-cut">{tab.title}</span>
+          <small>{labels[tab.agent]} · {statusText(tab.status, lang)}</small>
+        </label>
+      })}
+      {!tabs.length && <span className="ah-broadcast-empty">{t('暂无终端会话', 'No terminal sessions')}</span>}
+    </div>
+    <textarea rows={4} value={text} placeholder={t('输入要广播的内容…', 'Type a message to broadcast…')} onChange={event => setText(event.target.value)}/>
+    <div className="ah-broadcast-options">
+      <label><input type="checkbox" checked={enter} onChange={event => setEnter(event.target.checked)}/>{t('发送后按回车', 'Press Enter after sending')}</label>
+      {result && <span role="status">{t('已发送 ' + result.sent + ' 个终端' + (result.skipped ? '，跳过 ' + result.skipped + ' 个' : ''), 'Sent to ' + result.sent + ' terminal(s)' + (result.skipped ? ', skipped ' + result.skipped : ''))}</span>}
+    </div>
+    <footer><button type="button" onClick={dismiss}>{t('关闭', 'Close')}</button>
+      <button type="button" className="ah-primary" disabled={!text.trim() || !picked.size} onClick={send}><Send size={14}/>{t('发送', 'Send')}</button></footer>
   </dialog>
 }
 
@@ -201,7 +252,10 @@ function CloseConfirm({ closing, onClose, onConfirm }) {
 // the CLI tabs owned by dsh-Uat.
 function UnifiedTabs({ workspace }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
+  const lang = state.language === 'en' ? 'en' : 'zh'
+  const t = (zh, text) => lang === 'en' ? text : zh
   const [closing, setClosing] = useState(null)
+  const [broadcastOpen, setBroadcastOpen] = useState(false)
   const [dragTab, setDragTab] = useState(null)
   const [dropTarget, setDropTarget] = useState(null)
   const active = state.tabs.find(tab => tab.id === state.active)
@@ -211,14 +265,14 @@ function UnifiedTabs({ workspace }) {
   const dshActive = inChat && !active && !(nativeLabel === '' && state.dshView === 'agent')
   function requestClose(tab, event) {
     event.stopPropagation()
-    if (tab.status === 'exited' || tab.status === 'error') workspace.close(tab.id)
+    if (tab.status === 'exited' || tab.status === 'error' || state.settings?.closeConfirm === false) workspace.close(tab.id)
     else setClosing(tab)
   }
   return <div className="ah-unified-tabs">
-    <div className="ah-unified-tablist" role="tablist" aria-label="主标签">
+    <div className="ah-unified-tablist" role="tablist" aria-label={t('主标签', 'Main tabs')}>
       <button type="button" role="tab" className="ah-utab ah-utab-dsh" data-active={dshActive || undefined}
-        aria-selected={dshActive} title="DSH 对话" onClick={() => workspace.openConversationView()}>
-        <DshLogo size={18}/><span className="ah-cut">DSH 对话</span>
+        aria-selected={dshActive} title={t('DSH 对话', 'DSH Chat')} onClick={() => workspace.openConversationView()}>
+        <DshLogo size={18}/><span className="ah-cut">{t('DSH 对话', 'DSH Chat')}</span>
       </button>
       {state.tabs.map(tab => {
         const selected = terminalActive && tab === active
@@ -251,28 +305,64 @@ function UnifiedTabs({ workspace }) {
           onDragEnd={() => { setDragTab(null); setDropTarget(null) }}>
           <button type="button" role="tab" className="ah-utab" aria-selected={selected} data-active={selected || undefined}
             {...sessionTrigger(workspace, tab, true)}
-            aria-label={labels[tab.agent] + ' · ' + tab.title + ' · ' + statuses[tab.status]}
+            aria-label={labels[tab.agent] + ' · ' + tab.title + ' · ' + statusText(tab.status, lang)}
             title={labels[tab.agent] + ' · ' + tab.title + '\n' + tab.cwd}
             onClick={() => workspace.openAgentView(tab.id)}>
             <Brand agent={tab.agent} size={18}/>
             <span className="ah-cut">{tab.title}</span>
-            <i className="ah-ustate" data-state={tab.status} title={statuses[tab.status]}/>
+            <i className="ah-ustate" data-state={tab.status} title={statusText(tab.status, lang)}/>
           </button>
           <button type="button" className="ah-utab-close" disabled={tab.status === 'closing'}
-            aria-label={'关闭 ' + labels[tab.agent] + ' · ' + tab.title}
-            title={'关闭 ' + labels[tab.agent] + ' · ' + tab.title}
+            aria-label={t('关闭 ', 'Close ') + labels[tab.agent] + ' · ' + tab.title}
+            title={t('关闭 ', 'Close ') + labels[tab.agent] + ' · ' + tab.title}
             onClick={event => requestClose(tab, event)}><X size={12}/></button>
         </div>
       })}
-      <button type="button" className="ah-utab-add" title="新建会话" aria-label="新建会话" onClick={() => workspace.showLauncher()}><Plus size={15}/></button>
+      <button type="button" className="ah-utab-add" title={t('新建会话', 'New session')} aria-label={t('新建会话', 'New session')} onClick={() => workspace.showLauncher()}><Plus size={15}/></button>
     </div>
     <div className="ah-unified-actions">
-      <button type="button" className="ah-unified-action" title="管理智能体" onClick={() => workspace.apps.agents()}>
-        <Settings2 size={14}/>管理智能体
+      <button type="button" className="ah-unified-action" title={t('批量广播到多个终端', 'Broadcast to multiple terminals')} disabled={!state.tabs.length} onClick={() => setBroadcastOpen(true)}>
+        <Megaphone size={14}/>{t('广播', 'Broadcast')}
+      </button>
+      <button type="button" className="ah-unified-action" title={t('管理智能体', 'Manage agents')} onClick={() => workspace.apps.agents()}>
+        <Settings2 size={14}/>{t('管理智能体', 'Manage agents')}
       </button>
     </div>
-    {closing && <CloseConfirm closing={closing} onClose={() => setClosing(null)} onConfirm={() => workspace.close(closing.id)}/>}
+    {closing && <CloseConfirm closing={closing} onClose={() => setClosing(null)} onConfirm={() => workspace.close(closing.id)} lang={lang}/>}
+    {broadcastOpen && <BroadcastDialog workspace={workspace} tabs={state.tabs} onClose={() => setBroadcastOpen(false)} lang={lang}/>}
   </div>
+}
+
+function NativeViewUpdateMarker({ workspace }) {
+  const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
+  const update = !!state.pluginUpdateInfo?.updateAvailable
+  useEffect(() => {
+    const mark = () => {
+      for (const button of document.querySelectorAll('[data-conversation-tabs] button')) {
+        const label = (button.textContent || '').replace(/\s+/g, '')
+        if (label === '智能体' && update) button.setAttribute('data-ah-update', 'true')
+        else button.removeAttribute('data-ah-update')
+      }
+    }
+    mark()
+    let frame = 0
+    const inside = node => {
+      const el = node?.nodeType === 1 ? node : node?.parentElement
+      return !!el?.closest?.('.ah-root, .xterm')
+    }
+    const observer = new MutationObserver(records => {
+      if (frame) return
+      if (records.every(record => inside(record.target))) return
+      frame = requestAnimationFrame(() => { frame = 0; mark() })
+    })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected'] })
+    return () => {
+      observer.disconnect()
+      if (frame) cancelAnimationFrame(frame)
+      for (const button of document.querySelectorAll('[data-ah-update]')) button.removeAttribute('data-ah-update')
+    }
+  }, [update])
+  return null
 }
 
 function UnifiedTabsPortal({ workspace }) {
@@ -331,6 +421,8 @@ function UnifiedTabsPortal({ workspace }) {
 }
 
 function Console({ workspace, tab, drawer = false, onToggleDrawer }) {
+  const lang = workspace.snapshot().language === 'en' ? 'en' : 'zh'
+  const t = (zh, text) => lang === 'en' ? text : zh
   const host = useRef(null)
   const terminal = workspace.terminal(tab.id)
   useLayoutEffect(() => terminal ? terminal.attach(host.current) : undefined, [terminal])
@@ -341,33 +433,33 @@ function Console({ workspace, tab, drawer = false, onToggleDrawer }) {
       <strong className="ah-cut">{tab.title}</strong>
       <span className="ah-cut" title={tab.cwd}>{tab.cwd}</span>
       <button type="button" className="ah-command" onClick={() => { workspace.activateTab(tab.id) }}>
-        <RotateCcw size={14}/>恢复会话
+        <RotateCcw size={14}/>{t('恢复会话', 'Resume session')}
       </button>
-      <small>重启后为节省资源暂未启动，点击恢复并续聊原会话。</small>
+      <small>{t('重启后为节省资源暂未启动，点击恢复并续聊原会话。', 'Not started after restart to save resources. Click to resume the original session.')}</small>
     </div>
-    <div className="ah-status"><i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span><span className="ah-cut" title={tab.cwd}>{folderLabel(tab.cwd)}</span></div>
+    <div className="ah-status"><span className="ah-status-state" data-state={tab.status}>{statusText(tab.status, lang)}</span><span className="ah-divider">/</span><span className="ah-cut" title={tab.cwd}>{folderLabel(tab.cwd)}</span></div>
   </div>
   const stopped = tab.status === 'exited' || tab.status === 'error'
   return <div className="ah-live">
     <div ref={host} className="ah-host" onClick={() => terminal.focus()}/>
     {stopped && <div className="ah-outcome" role="status">
       <span>{tab.message}</span><button className="ah-command" onClick={() => workspace.open(tab, tab.id)}>
-        <RotateCcw size={14}/>重新打开</button>
+        <RotateCcw size={14}/>{t('重新打开', 'Reopen')}</button>
     </div>}
     {tab.imageNotice?.restored && <div className="ah-restore-banner" role="status">
       <RotateCcw size={13}/><span>{tab.imageNotice.text}</span>
     </div>}
     <div className="ah-status">
-      {onToggleDrawer && <Tool icon={PanelLeft} label={drawer ? '收起会话列表' : '展开会话列表'} aria-pressed={drawer} onClick={onToggleDrawer}/>}
-      <i data-state={tab.status}/>{statuses[tab.status]}<span className="ah-divider">/</span>
+      {onToggleDrawer && <Tool icon={PanelLeft} label={drawer ? t('收起会话列表', 'Hide session list') : t('展开会话列表', 'Show session list')} aria-pressed={drawer} onClick={onToggleDrawer}/>}
+      <span className="ah-status-state" data-state={tab.status}>{statusText(tab.status, lang)}</span><span className="ah-divider">/</span>
       {tab.profileName && <><span className="ah-cut" title={tab.profileName}>{tab.profileName}</span><span className="ah-divider">/</span></>}
       <span className="ah-cut ah-status-path" title={tab.cwd}>{folderLabel(tab.cwd)}</span><span className="ah-space"/>
       {tab.imageNotice && !tab.imageNotice.restored && <span className="ah-image-notice" role="status" data-error={tab.imageNotice.error || undefined}
         title={tab.imageNotice.text}>{tab.imageNotice.text}</span>}
       <TerminalThemePicker workspace={workspace} preference={workspace.snapshot().terminalTheme}/>
-      <Tool icon={Minus} label="缩小字号" disabled={workspace.snapshot().font <= 9} onClick={() => { workspace.setFont(workspace.snapshot().font - 1); terminal.focus() }}/>
-      <button className="ah-font" title="重置字号" onClick={() => { workspace.setFont(14); terminal.focus() }}>{workspace.snapshot().font}</button>
-      <Tool icon={Plus} label="放大字号" disabled={workspace.snapshot().font >= 22} onClick={() => { workspace.setFont(workspace.snapshot().font + 1); terminal.focus() }}/>
+      <Tool icon={Minus} label={t('缩小字号', 'Decrease font size')} disabled={workspace.snapshot().font <= 9} onClick={() => { workspace.setFont(workspace.snapshot().font - 1); terminal.focus() }}/>
+      <button className="ah-font" title={t('重置字号', 'Reset font size')} onClick={() => { workspace.setFont(14); terminal.focus() }}>{workspace.snapshot().font}</button>
+      <Tool icon={Plus} label={t('放大字号', 'Increase font size')} disabled={workspace.snapshot().font >= 22} onClick={() => { workspace.setFont(workspace.snapshot().font + 1); terminal.focus() }}/>
     </div>
   </div>
 }
@@ -429,7 +521,7 @@ function ProjectAction({ workspace, agent, sessionId, project, useWorkspaceAcces
 }
 
 export default {
-  inject: ['slots', 'layout', 'uiWorkspace', 'contextMenus', 'workspaces', 'remoteAccess', 'shortcuts'],
+  inject: ['slots', 'layout', 'uiWorkspace', 'contextMenus', 'workspaces', 'remoteAccess', 'shortcuts', 'sessions'],
   apply(ctx) {
     ctx.effect(() => {
       const setShortcuts = active => {
@@ -441,11 +533,11 @@ export default {
         if (ctx.layout?.panelInfo?.getSnapshot?.().activePanelId === PANEL_ID) selectConversation(null)
       } catch { /* layout service unavailable */ }
       const style = document.createElement('style')
-      style.textContent = '@scope (.ah-host) {\n' + xtermCss + '\n}\n' + [styles, providerStyles, appStyles, sessionStyles].join('\n')
+      style.textContent = '@scope (.ah-host) {\n' + xtermCss + '\n}\n' + [styles, providerStyles, appStyles, sessionStyles, settingsStyles].join('\n')
       document.head.appendChild(style)
       const entries = [
         [{ name: 'shell.overlay', id: 'dsh-uat.sessions' }, () => <>
-          <UnifiedTabsPortal workspace={workspace}/><ChatTerminalPortal workspace={workspace}/>
+          <UnifiedTabsPortal workspace={workspace}/><NativeViewUpdateMarker workspace={workspace}/><ChatTerminalPortal workspace={workspace}/>
           <NativeSessions workspace={workspace}/><ProviderDialog workspace={workspace}/>
           <AppCenter workspace={workspace}/>
         </>],

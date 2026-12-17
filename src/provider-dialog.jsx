@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Check, Copy, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from 'lucide-react'
+import { Check, Copy, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, Search, Star, Trash2, Wallet, X } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
 
 const preset = {
@@ -58,6 +58,8 @@ const presetOptions = {
 const modelPattern = '[a-zA-Z0-9._:\\/\\-]{1,160}'
 const starsKey = 'dsh-uat:provider-stars-v1'
 const legacyStarsKey = ['dsh', ['agent', 'hangar'].join('-')].join('-') + ':provider-stars-v1'
+const modelStarsKey = 'dsh-uat:model-favorites-v1'
+const legacyModelStarsKey = ['dsh', ['agent', 'hangar'].join('-')].join('-') + ':model-favorites-v1'
 
 function readStars() {
   try {
@@ -65,6 +67,22 @@ function readStars() {
     const ids = JSON.parse(raw || '[]')
     return new Set(ids.filter(id => typeof id === 'string'))
   } catch { return new Set() }
+}
+
+function readModelStars() {
+  try {
+    const raw = localStorage.getItem(modelStarsKey) ?? localStorage.getItem(legacyModelStarsKey)
+    const parsed = JSON.parse(raw || '{}')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch { return {} }
+}
+
+function saveModelStars(value) {
+  try { localStorage.setItem(modelStarsKey, JSON.stringify(value)) } catch { /* session only */ }
+}
+
+function modelKey(agent, endpoint) {
+  return agent + '|' + String(endpoint || '').trim().replace(/\/+$/, '').toLowerCase()
 }
 
 function IconButton({ label, icon: Icon, ...rest }) {
@@ -78,7 +96,9 @@ export function ProviderDialog({ workspace }) {
   return agent ? <Manager key={agent} agent={agent} workspace={workspace}/> : null
 }
 
-function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
+function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
+  const en = lang === 'en'
+  const t = (zh, text) => en ? text : zh
   const claude = agent === 'claude'
   const opencode = agent === 'opencode' || agent === 'pi' || agent === 'qwen'
   const [shown, setShown] = useState(false)
@@ -87,9 +107,22 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
   const [models, setModels] = useState([])
   const [fetching, setFetching] = useState(false)
   const [fetchNote, setFetchNote] = useState(null)
+  const [modelStars, setModelStars] = useState(readModelStars)
   const keyRef = useRef(null)
   const listId = 'ah-provider-models-' + agent
-  const needsKey = !draft.id || draft.endpoint !== values.endpoint?.trim()
+  const currentModelKey = modelKey(agent, values.endpoint)
+  const favoriteModels = Array.isArray(modelStars[currentModelKey]) ? modelStars[currentModelKey] : []
+  function toggleModelStar(id) {
+    if (!id) return
+    setModelStars(current => {
+      const list = Array.isArray(current[currentModelKey]) ? current[currentModelKey] : []
+      const nextList = list.includes(id) ? list.filter(item => item !== id) : [id, ...list].slice(0, 40)
+      const next = { ...current, [currentModelKey]: nextList }
+      saveModelStars(next)
+      return next
+    })
+  }
+  const needsKey = !draft.id || draft.needsKey === true || draft.endpoint !== values.endpoint?.trim()
   function field(name) {
     return { name, value: values[name] || '', onChange: e => setValues({ ...values, [name]: e.target.value }) }
   }
@@ -124,9 +157,9 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
       setModels(list)
       if (!values.model && list[0]) setValues(current => ({ ...current, model: list[0] }))
       const missing = values.model && list.length && !list.includes(values.model)
-      setFetchNote({ text: '连接成功，获取到 ' + list.length + ' 个模型' + (missing ? '（当前填写的模型不在列表中）' : '') })
+      setFetchNote({ text: t('连接成功，获取到 ' + list.length + ' 个模型', 'Connected, fetched ' + list.length + ' models') + (missing ? t('（当前填写的模型不在列表中）', ' (current model is not in the list)') : '') })
     } catch (error) {
-      setFetchNote({ text: /unknown method/i.test(error?.message || '') ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(error?.message || error), error: true })
+      setFetchNote({ text: /unknown method/i.test(error?.message || '') ? t('宿主尚未更新，请刷新或重启 DSH 后重试', 'Host is outdated, refresh or restart DSH') : String(error?.message || error), error: true })
     } finally {
       setFetching(false)
     }
@@ -137,20 +170,20 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
     onSave({ ...fields, agent, id: draft.id })
   }
   return <form onSubmit={submit} autoComplete="off">
-    {!draft.id && <div className="ah-provider-preset" role="group" aria-label="配置模板">
-      <span className="ah-provider-caption">模板</span>
+    {!draft.id && <div className="ah-provider-preset" role="group" aria-label={t('配置模板', 'Provider templates')}>
+      <span className="ah-provider-caption">{t('模板', 'Template')}</span>
       {presetOptions[agent].map(item =>
         <button type="button" key={item.id} aria-pressed={template === item.id} disabled={pending}
-          onClick={() => applyTemplate(item.id)}>{item.name}</button>)}
+          onClick={() => applyTemplate(item.id)}>{item.id === 'custom' ? t('自定义', 'Custom') : item.id === 'local' ? t('本地网关', 'Local gateway') : item.name}</button>)}
     </div>}
-    {draft.copy && <p>已复制非敏感配置，请填写新密钥。</p>}
-    <label>名称<input autoFocus required maxLength={64} {...field('name')} placeholder="例如：工作账号"/></label>
-    <label>接口地址<input type="url" required maxLength={500} value={values.endpoint || ''} onChange={e => updateEndpoint(e.target.value)} placeholder={preset[agent].endpoint}/></label>
-    <p>{claude ? 'Anthropic Messages 根地址，不含 /v1/messages。' : opencode ? 'OpenAI 兼容接口根地址，通常以 /v1 结尾。' : 'OpenAI Responses 根地址，通常以 /v1 结尾，不含 /responses。'}</p>
+    {draft.copy && <p>{t('已复制非敏感配置，请填写新密钥。', 'Copied non-sensitive fields; enter a new API key.')}</p>}
+    <label>{t('名称', 'Name')}<input autoFocus required maxLength={64} {...field('name')} placeholder={t('例如：工作账号', 'e.g. Work account')}/></label>
+    <label>{t('接口地址', 'Endpoint')}<input type="url" required maxLength={500} value={values.endpoint || ''} onChange={e => updateEndpoint(e.target.value)} placeholder={preset[agent].endpoint}/></label>
+    <p>{claude ? t('Anthropic Messages 根地址，不含 /v1/messages。', 'Anthropic Messages root URL, without /v1/messages.') : opencode ? t('OpenAI 兼容接口根地址，通常以 /v1 结尾。', 'OpenAI-compatible root URL, usually ending in /v1.') : t('OpenAI Responses 根地址，通常以 /v1 结尾，不含 /responses。', 'OpenAI Responses root URL, usually ending in /v1, without /responses.')}</p>
     <div className="ah-provider-pair">
-      <label>模型 ID
+      <label>{t('模型 ID', 'Model ID')}
         <span className="ah-provider-model-field">
-          <input required pattern={modelPattern} list={listId} {...field('model')} placeholder="填写或获取模型 ID"/>
+          <input required pattern={modelPattern} list={listId} {...field('model')} placeholder={t('填写或获取模型 ID', 'Enter or fetch a model ID')}/>
           <button type="button" className={'ah-provider-fetch' + (fetching ? ' ah-refreshing' : '')}
             disabled={fetching || pending || !values.endpoint?.trim()} onClick={fetchModels}
             title="使用当前接口地址和密钥获取模型列表">
@@ -158,36 +191,51 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel }) {
           </button>
         </span>
       </label>
-      {claude ? <label>鉴权方式<select name="auth" value={values.auth || 'bearer'} onChange={e => setValues({ ...values, auth: e.target.value })}>
+      {claude ? <label>{t('鉴权方式', 'Auth type')}<select name="auth" value={values.auth || 'bearer'} onChange={e => setValues({ ...values, auth: e.target.value })}>
         <option value="bearer">Bearer Token</option><option value="api-key">Anthropic API Key</option>
-      </select></label> : opencode ? null : <label>推理强度<select {...field('effort')}>
-        <option value="">沿用 Codex 设置</option>
+      </select></label> : opencode ? null : <label>{t('推理强度', 'Reasoning effort')}<select {...field('effort')}>
+        <option value="">{t('沿用 Codex 设置', 'Use Codex setting')}</option>
         {['minimal', 'low', 'medium', 'high', 'xhigh'].map(level => <option key={level}>{level}</option>)}
       </select></label>}
     </div>
     <datalist id={listId}>{models.map(id => <option key={id} value={id}/>)}</datalist>
+    {(models.length > 0 || favoriteModels.length > 0) && <div className="ah-model-picker">
+      <div className="ah-model-picker-head"><span>{t('模型收藏与常用', 'Favorite & recent models')}</span><small>{t('点击模型使用，点星标收藏', 'Click to use, star to favorite')}</small></div>
+      <div className="ah-model-chips">
+        {favoriteModels.map(id => <span className="ah-model-chip" key={'fav-' + id} data-favorite="true" data-selected={values.model === id || undefined}>
+          <button type="button" onClick={() => setValues(current => ({ ...current, model: id }))}>{id}</button>
+          <button type="button" className="ah-model-star" aria-pressed="true" aria-label={'取消收藏 ' + id} onClick={() => toggleModelStar(id)}><Star size={11} fill="currentColor"/></button>
+        </span>)}
+        {models.filter(id => !favoriteModels.includes(id)).slice(0, 120).map(id => <span className="ah-model-chip" key={id} data-selected={values.model === id || undefined}>
+          <button type="button" onClick={() => setValues(current => ({ ...current, model: id }))}>{id}</button>
+          <button type="button" className="ah-model-star" aria-pressed="false" aria-label={'收藏 ' + id} onClick={() => toggleModelStar(id)}><Star size={11}/></button>
+        </span>)}
+      </div>
+    </div>}
     {fetchNote && <p className="ah-provider-fetch-note" role={fetchNote.error ? 'alert' : 'status'}>{fetchNote.text}</p>}
     <div className="ah-provider-key">
       <label style={{ flex: 1, minWidth: 0 }}>API Key
         <input ref={keyRef} key={template} type={shown ? 'text' : 'password'} autoComplete="new-password" name="apiKey" required={needsKey}
-          maxLength={8192} spellCheck={false} placeholder={needsKey ? '填写密钥，不含 Bearer 前缀' : '留空保留原密钥，或填写新密钥获取模型'}/>
+          maxLength={8192} spellCheck={false} placeholder={needsKey ? t('填写密钥，不含 Bearer 前缀', 'Enter API key without Bearer prefix') : t('留空保留原密钥，或填写新密钥获取模型', 'Leave blank to keep the saved key, or enter a new key')}/>
       </label>
-      <IconButton label={shown ? '隐藏输入' : '显示输入'} icon={shown ? EyeOff : Eye} onClick={() => setShown(!shown)}/>
+      <IconButton label={shown ? t('隐藏输入', 'Hide') : t('显示输入', 'Show')} icon={shown ? EyeOff : Eye} onClick={() => setShown(!shown)}/>
     </div>
     {claude && <details open={!!(draft.haiku || draft.sonnet || draft.opus) || undefined}>
-      <summary>Claude 模型映射（可选）</summary>
+      <summary>{t('Claude 模型映射（可选）', 'Claude model aliases (optional)')}</summary>
       {['Sonnet', 'Opus', 'Haiku'].map(alias => <label key={alias}>{alias}
-        <input {...field(alias.toLowerCase())} list={listId} pattern={modelPattern} placeholder="留空沿用原有映射"/>
+        <input {...field(alias.toLowerCase())} list={listId} pattern={modelPattern} placeholder={t('留空沿用原有映射', 'Leave blank to keep existing mapping')}/>
       </label>)}
     </details>}
-    <p>{draft.id && needsKey ? '接口地址已更改，需重新填写密钥。' : '密钥由当前 Windows 用户加密保存。'}</p>
-    <footer><button type="button" disabled={pending} onClick={onCancel}>取消</button>
-      <button className="ah-primary" type="submit" disabled={pending}>{pending ? '保存中…' : '保存并使用'}</button></footer>
+    <p>{draft.id && needsKey ? t('接口地址已更改，需重新填写密钥。', 'Endpoint changed; re-enter the API key.') : t('密钥由当前 Windows 用户加密保存。', 'API keys are encrypted for the current Windows user.')}</p>
+    <footer><button type="button" disabled={pending} onClick={onCancel}>{t('取消', 'Cancel')}</button>
+      <button className="ah-primary" type="submit" disabled={pending}>{pending ? t('保存中…', 'Saving…') : t('保存并使用', 'Save and use')}</button></footer>
   </form>
 }
 
 function Manager({ workspace, agent }) {
   const state = useSyncExternalStore(workspace.subscribe, workspace.snapshot)
+  const en = state.language === 'en'
+  const t = (zh, text) => en ? text : zh
   const ref = useRef(null)
   const [edit, setEdit] = useState(null)
   const [remove, setRemove] = useState(null)
@@ -198,8 +246,11 @@ function Manager({ workspace, agent }) {
   const [stars, setStars] = useState(readStars)
   const [checkingId, setCheckingId] = useState('')
   const [modelNote, setModelNote] = useState(null)
+  const [balanceNotes, setBalanceNotes] = useState({})
   const selected = state.choices[agent] || ''
   const rows = state.profiles.filter(profile => profile.agent === agent)
+  const switchRows = rows.filter(profile => !profile.local)
+  const switchCurrent = switchRows.find(profile => profile.current)
   const needle = query.trim().toLowerCase()
   const matches = rows.filter(row => (!needle || [row.name, row.model, row.endpoint].some(text => text?.toLowerCase().includes(needle))) &&
     (filter === 'all' || filter === 'favorites' && stars.has(row.id) || filter === 'local' && row.local || filter === 'switch' && !row.local))
@@ -211,7 +262,7 @@ function Manager({ workspace, agent }) {
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  function reset() { setError(''); setEdit(null); setRemove(null); setModelNote(null) }
+  function reset() { setError(''); setEdit(null); setRemove(null); setModelNote(null); setBalanceNotes({}) }
   async function checkModels(row) {
     if (checkingId || pending) return
     setCheckingId(row.id)
@@ -219,13 +270,32 @@ function Manager({ workspace, agent }) {
     try {
       const result = await workspace.providerModels({ agent, id: row.id })
       const models = Array.isArray(result?.models) ? result.models : []
-      const preview = models.slice(0, 3).join('、') + (models.length > 3 ? ' 等' : '')
+      const preview = models.slice(0, 3).join(', ') + (models.length > 3 ? t(' 等', ' and more') : '')
       const latency = Number.isFinite(result?.latencyMs) ? ' · ' + result.latencyMs + ' ms' : ''
-      setModelNote({ id: row.id, text: (result?.cached ? '已从缓存读取' : '连接成功' + latency) + ' · ' + models.length + ' 个模型：' + preview })
+      setModelNote({ id: row.id, text: (result?.cached ? t('已从缓存读取', 'Loaded from cache') : t('连接成功', 'Connected') + latency) + ' · ' + models.length + t(' 个模型：', ' models: ') + preview })
     } catch (err) {
-      setModelNote({ id: row.id, text: /unknown method/i.test(err?.message || '') ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(err?.message || err), error: true })
+      let recommend = null
+      try {
+        const probed = await workspace.providerProbe({ agent })
+        const best = (probed?.items || []).filter(item => item.ok && item.id !== row.id).sort((a, b) => a.latencyMs - b.latencyMs)[0]
+        if (best) recommend = { id: best.id, name: best.name, latencyMs: best.latencyMs }
+      } catch { /* probe unavailable */ }
+      setModelNote({ id: row.id, text: /unknown method/i.test(err?.message || '') ? t('宿主尚未更新，请刷新或重启 DSH 后重试', 'Host is outdated, refresh or restart DSH') : String(err?.message || err), error: true, recommend })
     } finally {
       setCheckingId('')
+    }
+  }
+  async function checkBalance(row) {
+    if (pending) return
+    setBalanceNotes(current => ({ ...current, [row.id]: { loading: true, text: '' } }))
+    try {
+      const result = await workspace.providerBalance({ agent, id: row.id })
+      const text = result?.supported
+        ? new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(result.balance) + ' ' + (result.currency || '') + (result.detail ? ' · ' + result.detail : '')
+        : (result?.message || '该服务商不支持余额查询')
+      setBalanceNotes(current => ({ ...current, [row.id]: { text, supported: result?.supported } }))
+    } catch (err) {
+      setBalanceNotes(current => ({ ...current, [row.id]: { text: String(err?.message || err), error: true } }))
     }
   }
   function toggleStar(id) {
@@ -240,7 +310,7 @@ function Manager({ workspace, agent }) {
     setPending(true)
     setError('')
     try { await action() }
-    catch (err) { setError(/unknown method/i.test(err.message) ? '请刷新服务商模块后重试。' : err.message) }
+    catch (err) { setError(/unknown method/i.test(err.message) ? t('请刷新服务商模块后重试。', 'Refresh the provider module and try again.') : err.message) }
     finally { setPending(false) }
   }
   function choose(row) {
@@ -249,83 +319,103 @@ function Manager({ workspace, agent }) {
   }
   function duplicate({ name, endpoint, model, auth, effort, sonnet, opus, haiku }) {
     reset()
-    setEdit({ name: name.slice(0, 59) + ' 副本', endpoint, model, auth, effort, sonnet, opus, haiku, copy: true })
+    setEdit({ name: name.slice(0, 59) + t(' 副本', ' copy'), endpoint, model, auth, effort, sonnet, opus, haiku, copy: true })
   }
   function renderRow(row) {
     const isDefault = selected === row.id
-    const detail = [row.model, row.endpoint, row.current ? 'CC Switch 当前' : ''].filter(Boolean).join(' · ')
+    const detail = [row.model, row.endpoint, row.current ? t('CC Switch 当前', 'CC Switch current') : ''].filter(Boolean).join(' · ')
     const star = stars.has(row.id)
     return <div key={row.id}>
       <div className="ah-provider-item" data-selected={isDefault}>
-      <IconButton label={(star ? '取消收藏 ' : '收藏 ') + row.name} aria-pressed={star} icon={Star} onClick={() => toggleStar(row.id)}/>
+      <IconButton label={(star ? t('取消收藏 ', 'Unstar ') : t('收藏 ', 'Star ')) + row.name} aria-pressed={star} icon={Star} onClick={() => toggleStar(row.id)}/>
       <button className="ah-provider-choose" disabled={!row.available || pending} aria-pressed={isDefault}
-        title={row.available ? '设为默认 · ' + row.name : '需在 CC Switch 启用并选择「使用原有登录」'} onClick={() => choose(row)}>
+        title={row.available ? t('设为默认 · ', 'Set as default · ') + row.name : row.needsKey ? t('该配置从备份导入，请点击编辑重新填写 API Key', 'Imported from backup; edit to re-enter the API key') : t('需在 CC Switch 启用并选择「使用原有登录」', 'Enable it in CC Switch and select Use existing login')} onClick={() => choose(row)}>
         <span className="ah-provider-info"><strong className="ah-cut">{row.name}</strong>
           {detail && <small className="ah-cut" title={detail}>{detail}</small>}
         </span>
-        {!row.available ? <em>需代理或登录</em> : isDefault ? <><Check size={14}/><em>默认</em></> : <em>设为默认</em>}
+        {!row.available ? <em>{row.needsKey ? t('需重填密钥', 'Key required') : t('需代理或登录', 'Proxy/login required')}</em> : isDefault ? <><Check size={14}/><em>{t('默认', 'Default')}</em></> : <em>{t('设为默认', 'Set default')}</em>}
       </button>
-      {state.canSave && row.available && <IconButton icon={Copy} label={'复制配置 ' + row.name} disabled={pending} onClick={() => duplicate(row)}/>}
-      <IconButton icon={RefreshCw} label={'测试连接并获取模型 · ' + row.name} disabled={pending || checkingId === row.id || !row.available}
+      {state.canSave && row.available && <IconButton icon={Copy} label={t('复制配置 ', 'Duplicate ') + row.name} disabled={pending} onClick={() => duplicate(row)}/>}
+      <IconButton icon={RefreshCw} label={t('测试连接并获取模型 · ', 'Test connection & fetch models · ') + row.name} disabled={pending || checkingId === row.id || !row.available}
         onClick={() => { void checkModels(row) }}/>
+      {row.available && <IconButton icon={Wallet} label={t('查询 API 余额 · ', 'Check API balance · ') + row.name} disabled={pending || balanceNotes[row.id]?.loading}
+        onClick={() => { void checkBalance(row) }}/>}
       {row.local && <>
-        <IconButton icon={Pencil} label={'编辑 ' + row.name} disabled={pending} onClick={() => { reset(); setEdit(row) }}/>
-        <IconButton icon={Trash2} label={'删除 ' + row.name} disabled={pending} onClick={() => { reset(); setRemove(row) }}/>
+        <IconButton icon={Pencil} label={t('编辑 ', 'Edit ') + row.name} disabled={pending} onClick={() => { reset(); setEdit(row) }}/>
+        <IconButton icon={Trash2} label={t('删除 ', 'Delete ') + row.name} disabled={pending} onClick={() => { reset(); setRemove(row) }}/>
       </>}
       </div>
-      {modelNote?.id === row.id && <p className="ah-provider-model-note" role={modelNote.error ? 'alert' : 'status'}>{modelNote.text}</p>}
+      {modelNote?.id === row.id && <p className="ah-provider-model-note" role={modelNote.error ? 'alert' : 'status'}>{modelNote.text}
+        {modelNote.recommend && <button type="button" className="ah-provider-recommend" onClick={() => {
+          workspace.chooseProfile(agent, modelNote.recommend.id)
+          setModelNote({ id: row.id, text: t('已切换默认服务商到 ', 'Switched default provider to ') + modelNote.recommend.name + (modelNote.recommend.latencyMs ? ' (' + modelNote.recommend.latencyMs + ' ms)' : '') })
+        }}>{t('推荐备用：', 'Recommended fallback: ')}{modelNote.recommend.name}{modelNote.recommend.latencyMs ? ' · ' + modelNote.recommend.latencyMs + ' ms' : ''}{t(' · 切换为默认', ' · Use as default')}</button>}
+      </p>}
+      {balanceNotes[row.id] && <p className="ah-provider-model-note" role={balanceNotes[row.id].error ? 'alert' : 'status'}>
+        {balanceNotes[row.id].loading ? t('正在查询余额…', 'Checking balance…') : balanceNotes[row.id].text}
+      </p>}
     </div>
   }
-  const heading = edit ? edit.id ? '编辑服务商' : edit.copy ? '复制配置' : '添加服务商' : remove ? '删除服务商' : '管理服务商'
+  const heading = edit ? edit.id ? t('编辑服务商', 'Edit provider') : edit.copy ? t('复制配置', 'Duplicate provider') : t('添加服务商', 'Add provider') : remove ? t('删除服务商', 'Delete provider') : t('管理服务商', 'Manage providers')
   return <dialog ref={ref} className="ah-providers ah-manager" aria-labelledby="ah-provider-title" onCancel={e => {
     e.preventDefault()
     if (!pending) edit || remove ? reset() : close()
   }}>
     <header className="ah-provider-heading"><Brand agent={agent} size={25}/><strong id="ah-provider-title">{labels[agent]} · {heading}</strong>
-      <IconButton label="关闭服务商管理" disabled={pending} onClick={close} icon={X}/>
+      <IconButton label={t('关闭服务商管理', 'Close provider manager')} disabled={pending} onClick={close} icon={X}/>
     </header>
-    {edit ? <Editor workspace={workspace} agent={agent} draft={edit} pending={pending} onCancel={reset}
+    {edit ? <Editor workspace={workspace} agent={agent} draft={edit} pending={pending} onCancel={reset} lang={en ? 'en' : 'zh'}
       onSave={values => perform(async () => { await workspace.updateProvider(values); close() })}/>
     : remove ? <>
-      <p>从本机删除「{remove.name}」？{selected === remove.id ? '将改用原有登录。' : ''}已启动的终端会继续运行。</p>
-      <footer><button disabled={pending} onClick={reset}>取消</button>
+      <p>{t('从本机删除「' + remove.name + '」？', 'Delete "' + remove.name + '" from this machine? ')}{selected === remove.id ? t('将改用原有登录。', 'Existing login will be used instead.') : ''}{t('已启动的终端会继续运行。', ' Running terminals continue unaffected.')}</p>
+      <footer><button disabled={pending} onClick={reset}>{t('取消', 'Cancel')}</button>
         <button disabled={pending} className="ah-provider-delete" onClick={() => perform(async () => {
           await workspace.updateProvider({ agent, id: remove.id }, true)
           if (stars.has(remove.id)) toggleStar(remove.id)
           reset()
-        })}>确认删除</button></footer>
+        })}>{t('确认删除', 'Confirm delete')}</button></footer>
     </> : <>
       <div className="ah-provider-toolbar">
-        <label className="ah-provider-search"><Search size={15}/><input type="search" aria-label="搜索服务商"
-          value={query} placeholder="搜索名称、模型或地址" onChange={e => setQuery(e.target.value)}/></label>
-        <IconButton icon={RefreshCw} label="刷新配置" disabled={state.loadingProfiles || pending}
+        <label className="ah-provider-search"><Search size={15}/><input type="search" aria-label={t('搜索服务商', 'Search providers')}
+          value={query} placeholder={t('搜索名称、模型或地址', 'Search name, model or URL')} onChange={e => setQuery(e.target.value)}/></label>
+        <IconButton icon={RefreshCw} label={t('刷新配置', 'Refresh profiles')} disabled={state.loadingProfiles || pending}
           onClick={() => { setError(''); void workspace.refreshProfiles() }}/>
         <button className="ah-primary" disabled={pending || !state.canSave} onClick={() => { reset(); setEdit({}) }}>
-          <Plus size={14}/>添加服务商</button>
+          <Plus size={14}/>{t('添加服务商', 'Add provider')}</button>
       </div>
-      <div className="ah-provider-filter" role="group" aria-label="配置来源">
-        {[['all', '全部'], ['local', '本地配置'], ['switch', 'CC Switch'], ['favorites', '收藏']].map(([key, label]) =>
+      <div className="ah-provider-filter" role="group" aria-label={t('配置来源', 'Profile source')}>
+        {[['all', t('全部', 'All')], ['local', t('本地配置', 'Local')], ['switch', 'CC Switch'], ['favorites', t('收藏', 'Starred')]].map(([key, label]) =>
           <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}
+      </div>
+      <div className="ah-provider-switch-note" data-found={switchRows.length > 0 || undefined}>
+        {switchRows.length > 0
+          ? t('已检测到本机 CC Switch：' + switchRows.length + ' 个配置' + (switchCurrent ? '，当前使用「' + switchCurrent.name + '」' : '') + '。选择「跟随当前配置」即可跟随 CC Switch 切换；无需在插件里重复添加，以下列表中的 CC Switch 配置可单独测试或指定给某个项目。',
+            'Detected local CC Switch: ' + switchRows.length + ' profile(s)' + (switchCurrent ? ', currently "' + switchCurrent.name + '"' : '') + '. "Follow current config" tracks CC Switch automatically; CC Switch profiles below can be tested or bound to a project.')
+          : t('未检测到本机 CC Switch 配置。可以继续使用 CLI 原有登录，或在下方添加插件本地服务商配置。',
+            'No local CC Switch profiles detected. Use the CLI existing login, or add a local provider profile below.')}
       </div>
       <div className="ah-provider-item ah-provider-native" data-selected={!selected}>
         <button className="ah-provider-choose" disabled={pending} aria-pressed={!selected} onClick={() => choose(null)}>
-          <KeyRound size={15}/><span className="ah-provider-info">使用原有登录</span>
-          {!selected && <Check size={14}/>}<em>{selected ? '恢复默认' : '默认'}</em>
+          <KeyRound size={15}/><span className="ah-provider-info">
+            <strong>{switchRows.length ? t('跟随当前配置', 'Follow current config') : t('使用原有登录', 'Use existing login')}</strong>
+            {switchRows.length > 0 && <small>{switchCurrent ? 'CC Switch · ' + switchCurrent.name : t('跟随 CLI 当前配置（CC Switch 未选择配置）', 'Follow CLI config (no CC Switch profile selected)')}</small>}
+          </span>
+          {!selected && <Check size={14}/>}<em>{selected ? t('恢复默认', 'Reset to default') : t('默认', 'Default')}</em>
         </button>
       </div>
       {selected && !state.loadingProfiles && !rows.some(row => row.id === selected && row.available) &&
-        <p role="alert">默认配置不可用，请重新选择。</p>}
+        <p role="alert">{t('默认配置不可用，请重新选择。', 'The default profile is unavailable; choose another.')}</p>}
       <div className="ah-provider-list">
         {[true, false].map(local => {
           const group = matches.filter(row => !!row.local === local)
-          return group.length ? <section key={String(local)}><h3>{local ? '本地配置' : 'CC Switch'} · {group.length}</h3>
+          return group.length ? <section key={String(local)}><h3>{local ? t('本地配置', 'Local profiles') : 'CC Switch'} · {group.length}</h3>
             {group.map(renderRow)}</section> : null
         })}
-        {!matches.length && <p role="status" className="ah-provider-empty">{state.loadingProfiles ? '正在读取…' : needle ? '没有匹配的服务商'
-          : filter === 'favorites' ? '暂无收藏' : filter === 'switch' ? '没有可导入的 CC Switch 配置' : '暂无配置，可直接添加服务商。'}</p>}
+        {!matches.length && <p role="status" className="ah-provider-empty">{state.loadingProfiles ? t('正在读取…', 'Loading…') : needle ? t('没有匹配的服务商', 'No matching providers')
+          : filter === 'favorites' ? t('暂无收藏', 'No starred providers') : filter === 'switch' ? t('未检测到本机 CC Switch 配置', 'No local CC Switch profiles found') : t('暂无配置，可直接添加服务商。', 'No profiles yet. Add one to get started.')}</p>}
       </div>
       <div className="ah-provider-notes">
-        <span className="ah-provider-caption">默认选择用于之后新建和续聊的 {labels[agent]} 终端。</span>
+        <span className="ah-provider-caption">{t('默认选择用于之后新建和续聊的 ' + labels[agent] + ' 终端。', 'The default profile is used for new and resumed ' + labels[agent] + ' terminals.')}</span>
       </div>
       {state.profileError && <p role="alert">{state.profileError}</p>}
     </>}

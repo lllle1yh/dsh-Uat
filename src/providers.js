@@ -69,7 +69,7 @@ async function decryptRowKey(row) {
 async function localRows() {
   try {
     const rows = JSON.parse(await readFile(join(storage(), filename), 'utf8'))
-    if (!Array.isArray(rows) || !rows.every(row => supported(row?.agent) && typeof row.encrypted === 'string')) throw new Error()
+    if (!Array.isArray(rows) || !rows.every(row => supported(row?.agent) && (typeof row.encrypted === 'string' || row.needsKey === true))) throw new Error()
     return rows
   } catch (error) {
     if (error.code === 'ENOENT') return []
@@ -77,8 +77,9 @@ async function localRows() {
   }
 }
 
-function visible({ id, agent, name, endpoint, model, auth, sonnet, haiku, opus, effort }) {
-  return { id, agent, name, endpoint, model, local: true, available: true,
+function visible({ id, agent, name, endpoint, model, auth, sonnet, haiku, opus, effort, needsKey }) {
+  const pending = needsKey === true
+  return { id, agent, name, endpoint, model, local: true, available: !pending, needsKey: pending,
     ...(agent === 'claude' ? { auth: auth || 'bearer', sonnet, haiku, opus } : { effort }) }
 }
 
@@ -129,12 +130,17 @@ export async function changeProvider(args, remove = false) {
       throw new Error('该智能体已有同名本地配置，请更换名称')
     }
     const key = field('apiKey')
-    if (!key && (index < 0 || rows[index].endpoint !== row.endpoint)) throw new Error('首次配置或修改接口地址时，请重新填写 API Key')
+    if (!key && (index < 0 || rows[index].endpoint !== row.endpoint || rows[index].needsKey || !rows[index].encrypted)) throw new Error('首次配置或修改接口地址时，请重新填写 API Key')
     if (key.length > 8192 || /[\0\s]/.test(key) || key === 'PROXY_MANAGED') throw new Error('请填写不含空格和前缀的密钥')
     row.encrypted = key ? await protect(key) : rows[index].encrypted
     if (index < 0) rows.push(row)
     else rows[index] = row
   }
+  await saveLocalRows(rows)
+  return row ? visible(row) : { removed: true }
+}
+
+async function saveLocalRows(rows) {
   const folder = storage()
   const temp = join(folder, randomUUID() + '.tmp')
   try {
@@ -145,7 +151,40 @@ export async function changeProvider(args, remove = false) {
     await unlink(temp).catch(() => {})
     throw new Error('无法保存本地服务商，请重试')
   }
-  return row ? visible(row) : { removed: true }
+}
+
+export async function exportProviderMetadata() {
+  const rows = await localRows()
+  return { providers: rows.map(({ encrypted, ...rest }) => rest).map(({ agent, name, endpoint, model, auth, sonnet, haiku, opus, effort }) =>
+    ({ agent, name, endpoint, model, ...(auth ? { auth } : {}), ...(sonnet ? { sonnet } : {}), ...(haiku ? { haiku } : {}),
+      ...(opus ? { opus } : {}), ...(effort ? { effort } : {}) })) }
+}
+
+export async function importProviderMetadata(args = {}) {
+  const incoming = Array.isArray(args?.providers) ? args.providers.slice(0, 100) : []
+  const rows = await localRows()
+  let imported = 0, skipped = 0
+  for (const item of incoming) {
+    try {
+      if (!item || typeof item !== 'object') { skipped++; continue }
+      const agent = String(item.agent || '')
+      const row = { agent, id: 'local:' + randomUUID(), name: String(item.name || '').trim().slice(0, 64),
+        endpoint: String(item.endpoint || '').trim().slice(0, 500), model: String(item.model || '').trim().slice(0, 160) }
+      if (agent === 'claude') {
+        row.auth = item.auth === 'api-key' ? 'api-key' : 'bearer'
+        for (const alias of ['sonnet', 'haiku', 'opus']) {
+          const value = typeof item[alias] === 'string' ? item[alias].trim().slice(0, 160) : ''
+          if (value) row[alias] = value
+        }
+      } else if (typeof item.effort === 'string' && item.effort) row.effort = item.effort
+      validate(row)
+      if (rows.some(existing => existing.agent === row.agent && existing.name.toLowerCase() === row.name.toLowerCase())) { skipped++; continue }
+      row.needsKey = true
+      rows.push(row); imported++
+    } catch { skipped++ }
+  }
+  if (imported) await saveLocalRows(rows)
+  return { imported, skipped }
 }
 
 // Pi reads custom providers from <agentDir>/models.json. Build a small profile
@@ -224,6 +263,7 @@ async function preparePiProfile(id, model, endpoint, key) {
 export async function localOptions(agent, id) {
   const row = (await localRows()).find(r => r.agent === agent && r.id === id)
   if (!row) throw new Error('所选本地配置已移除，请重选')
+  if (row.needsKey || !row.encrypted) throw new Error('该服务商需要重新填写 API Key')
   validate(row)
   const key = await decryptRowKey(row)
   let settings
@@ -307,10 +347,9 @@ function codexBaseUrl(args = []) {
   return ''
 }
 
-export async function listModels(args = {}, request = fetch) {
-  const startedAt = Date.now()
+async function resolveCredential(args = {}) {
   const agent = String(args?.agent || '')
-  if (!supported(agent)) throw new Error('仅支持 Claude Code 和 Codex 服务商')
+  if (!supported(agent)) throw new Error('不支持该智能体的服务商配置')
   let endpoint = typeof args.endpoint === 'string' ? args.endpoint.trim() : ''
   let key = typeof args.apiKey === 'string' ? args.apiKey.trim() : ''
   let auth = agent === 'claude' && args.auth === 'api-key' ? 'api-key' : 'bearer'
@@ -319,7 +358,10 @@ export async function listModels(args = {}, request = fetch) {
       const row = (await localRows()).find(item => item.agent === agent && item.id === args.id)
       if (row) {
         if (!endpoint) endpoint = row.endpoint
-        if (!key && row.endpoint === endpoint) key = await decryptRowKey(row)
+        if (!key && row.endpoint === endpoint) {
+          if (row.needsKey || !row.encrypted) throw new Error('该服务商需要重新填写 API Key')
+          key = await decryptRowKey(row)
+        }
         if (agent === 'claude' && !args.auth && row.auth) auth = row.auth === 'api-key' ? 'api-key' : 'bearer'
       }
     } else if (/^[a-f0-9]{64}$/.test(args.id)) {
@@ -335,6 +377,15 @@ export async function listModels(args = {}, request = fetch) {
       }
     }
   }
+  return { agent, endpoint, key, auth }
+}
+
+export async function listModels(args = {}, request = fetch) {
+  const startedAt = Date.now()
+  const agent = String(args?.agent || '')
+  if (!supported(agent)) throw new Error('仅支持 Claude Code 和 Codex 服务商')
+  const credential = await resolveCredential(args)
+  const endpoint = credential.endpoint, key = credential.key, auth = credential.auth
   if (!validEndpoint(endpoint)) throw new Error('请先填写有效的接口地址')
   if (!key) throw new Error('请先填写 API Key，再获取模型列表')
   if (key.length > 8192 || /\s/.test(key)) throw new Error('请填写不含空格的密钥')
@@ -375,4 +426,128 @@ export async function listModels(args = {}, request = fetch) {
     return { models, latencyMs }
   }
   throw lastError || new Error('无法获取模型列表')
+}
+
+
+export async function probeProviders(args = {}, request = fetch) {
+  const agent = typeof args.agent === 'string' ? args.agent : ''
+  let rows = []
+  try {
+    const result = await providers()
+    rows = result.profiles.filter(row => supported(row.agent) && (!agent || row.agent === agent) && row.available && !row.needsKey).slice(0, 16)
+  } catch (error) {
+    return { items: [], checkedAt: Date.now(), error: String(error?.message || error) }
+  }
+  const items = await Promise.all(rows.map(async row => {
+    const startedAt = Date.now()
+    try {
+      const result = await listModels({ agent: row.agent, id: row.id }, request)
+      return { agent: row.agent, id: row.id, name: row.name, local: row.local === true, ok: true, latencyMs: Number.isFinite(result.latencyMs) ? result.latencyMs : Date.now() - startedAt,
+        models: Array.isArray(result.models) ? result.models.length : 0, cached: result.cached === true }
+    } catch (error) {
+      return { agent: row.agent, id: row.id, name: row.name, local: row.local === true, ok: false, error: String(error?.message || error) }
+    }
+  }))
+  return { items, checkedAt: Date.now() }
+}
+
+function balanceTarget(endpoint) {
+  let url
+  try { url = new URL(endpoint) } catch { return null }
+  const host = url.hostname.toLowerCase()
+  const origin = url.origin
+  if (host === 'api.deepseek.com' || host.endsWith('.deepseek.com')) {
+    return { url: origin + '/user/balance', parse(data) {
+      const info = Array.isArray(data?.balance_infos) ? data.balance_infos[0] : null
+      if (!info) throw new Error('余额响应格式异常')
+      return { amount: Number(info.total_balance), currency: info.currency || 'CNY', detail: data?.is_available === false ? '余额不可用' : '' }
+    } }
+  }
+  if (host.includes('moonshot')) {
+    return { url: origin + '/v1/users/me/balance', parse(data) {
+      const info = data?.data || {}
+      const amount = Number(info.available_balance ?? info.cash_balance ?? info.voucher_balance)
+      if (!Number.isFinite(amount)) throw new Error('余额响应格式异常')
+      return { amount, currency: 'CNY', detail: '' }
+    } }
+  }
+  if (host.includes('openrouter.ai')) {
+    return { url: origin + '/api/v1/credits', parse(data) {
+      const info = data?.data || {}
+      const amount = Number(info.total_credits || 0) - Number(info.total_usage || 0)
+      if (!Number.isFinite(amount)) throw new Error('余额响应格式异常')
+      return { amount, currency: 'USD', detail: '' }
+    } }
+  }
+  if (host.includes('siliconflow')) {
+    return { url: origin + '/v1/user/info', parse(data) {
+      const info = data?.data || {}
+      const amount = Number(info.balance ?? info.totalBalance)
+      if (!Number.isFinite(amount)) throw new Error('余额响应格式异常')
+      return { amount, currency: 'CNY', detail: typeof info.name === 'string' ? info.name : '' }
+    } }
+  }
+  return null
+}
+
+export async function providerBalance(args = {}, request = fetch) {
+  const credential = await resolveCredential(args)
+  if (!validEndpoint(credential.endpoint)) throw new Error('请先填写有效的接口地址')
+  const target = balanceTarget(credential.endpoint)
+  if (!target) return { supported: false, message: '该服务商未提供公开的余额查询接口' }
+  if (!credential.key) throw new Error('该服务商需要重新填写 API Key')
+  let response
+  try {
+    response = await request(target.url, { method: 'GET', headers: { Accept: 'application/json', Authorization: 'Bearer ' + credential.key },
+      redirect: 'follow', signal: AbortSignal.timeout(10000) })
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error('余额查询超时，请检查网络')
+    throw new Error('无法连接余额查询接口')
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) throw new Error('鉴权失败，无法查询余额')
+    if (response.status === 404) return { supported: false, message: '该接口不支持余额查询' }
+    throw new Error('余额查询失败（HTTP ' + response.status + '）')
+  }
+  let text = ''
+  try { text = await response.text() } catch { throw new Error('余额查询响应读取失败') }
+  let payload
+  try { payload = JSON.parse(text) } catch { throw new Error('余额查询返回的不是 JSON') }
+  const parsed = target.parse(payload)
+  return { supported: true, balance: parsed.amount, currency: parsed.currency, detail: parsed.detail || '' }
+}
+
+export async function nativeAuthStatus() {
+  const result = []
+  // Claude Code: environment key or ~/.claude/.credentials.json (never return the secret itself).
+  try {
+    let loggedIn = false, source = '', plan = '', expiresAt = 0
+    if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) { loggedIn = true; source = '环境变量' }
+    try {
+      const raw = await readFile(join(homedir(), '.claude', '.credentials.json'), 'utf8')
+      const parsed = JSON.parse(raw)
+      const oauth = parsed?.claudeAiOauth
+      if (oauth && (oauth.accessToken || oauth.refreshToken)) {
+        loggedIn = true; source = 'Claude Code 登录凭据'
+        if (typeof oauth.subscriptionType === 'string') plan = oauth.subscriptionType
+        if (Number.isFinite(Number(oauth.expiresAt))) expiresAt = Number(oauth.expiresAt)
+      }
+    } catch { /* no credentials file */ }
+    result.push({ agent: 'claude', loggedIn, source, plan, expiresAt, detail: loggedIn ? '已检测到原生登录' : '未检测到原生登录凭据' })
+  } catch { result.push({ agent: 'claude', loggedIn: false, detail: '无法检测原生登录状态' }) }
+  // Codex CLI: environment key or ~/.codex/auth.json.
+  try {
+    let loggedIn = false, source = '', plan = ''
+    if (process.env.OPENAI_API_KEY) { loggedIn = true; source = '环境变量 OPENAI_API_KEY' }
+    try {
+      const raw = await readFile(join(homedir(), '.codex', 'auth.json'), 'utf8')
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && (parsed.OPENAI_API_KEY || parsed.tokens || parsed.auth_mode)) {
+        loggedIn = true; source = 'Codex 登录凭据'
+        if (typeof parsed.auth_mode === 'string') plan = parsed.auth_mode
+      }
+    } catch { /* no auth file */ }
+    result.push({ agent: 'codex', loggedIn, source, plan, detail: loggedIn ? '已检测到原生登录' : '未检测到原生登录凭据' })
+  } catch { result.push({ agent: 'codex', loggedIn: false, detail: '无法检测原生登录状态' }) }
+  return { items: result, checkedAt: Date.now() }
 }

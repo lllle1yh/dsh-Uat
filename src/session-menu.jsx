@@ -37,6 +37,8 @@ export function SessionMenu({ workspace, state }) {
 }
 
 function Popup({ workspace, state, menu }) {
+  const en = state.language === 'en'
+  const t = (zh, text) => en ? text : zh
   const root = useRef(null)
   const { item, tab, anchor, allowed, x, y } = menu
   const { id, key } = sessionIdentity(item, tab)
@@ -50,7 +52,7 @@ function Popup({ workspace, state, menu }) {
   const canDelete = !tab && !!id && deletableAgents.includes(item.agent)
   const forkable = !!id && state.agents[item.agent] === true &&
     (state.sessionFork === true || state.sessionFork?.[item.agent])
-  const noId = '尚未取得原生会话 ID'
+  const noId = t('尚未取得原生会话 ID', 'Native session ID not captured yet')
   const close = (focus = true) => {
     workspace.setSessionMenu(null)
     if (focus && anchor.isConnected) anchor.focus({ preventScroll: true })
@@ -70,13 +72,13 @@ function Popup({ workspace, state, menu }) {
     if (code === 'copy') {
       if (!id) return
       try { await navigator.clipboard.writeText(id) }
-      catch { setError('复制失败，请检查剪贴板权限'); return }
+      catch { setError(t('复制失败，请检查剪贴板权限', 'Copy failed; check clipboard permissions')); return }
       if (workspace.snapshot().sessionMenu === menu) close()
       return
     }
-    if (code === 'fork' && !forkable) return setError(id ? '分叉需要已安装的 CLI 和支持此操作的宿主' : noId)
+    if (code === 'fork' && !forkable) return setError(id ? t('分叉需要已安装的 CLI 和支持此操作的宿主', 'Forking requires an installed CLI and a supporting host') : noId)
     if (code === 'export') {
-      if (!canExport) return setError('终端标签不支持导出')
+      if (!canExport) return setError(t('终端标签不支持导出', 'Export is not available for terminal tabs'))
       try { await workspace.exportSession(item); close(false) } catch (err) { setError(err.message); setView('main') }
       return
     }
@@ -146,34 +148,34 @@ function Popup({ workspace, state, menu }) {
     </button>
   }
   return <div className="ah-session-menu" ref={root} onKeyDown={keyboard} onContextMenu={e => e.preventDefault()}
-    role={view === 'rename' ? 'dialog' : 'menu'} aria-label={view === 'rename' ? '重命名会话' : '会话操作'}>
+    role={view === 'rename' ? 'dialog' : 'menu'} aria-label={view === 'rename' ? t('重命名会话', 'Rename session') : t('会话操作', 'Session actions')}>
     {view === 'rename' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) change({ title: name.trim() }) }}>
-      <label>重命名会话<input autoFocus required maxLength={160} value={name} onChange={e => setName(e.target.value)}/></label>
-      <div><button type="button" onClick={() => close()}>取消</button><button disabled={!name.trim()} type="submit">保存</button></div>
+      <label>{t('重命名会话', 'Rename session')}<input autoFocus required maxLength={160} value={name} onChange={e => setName(e.target.value)}/></label>
+      <div><button type="button" onClick={() => close()}>{t('取消', 'Cancel')}</button><button disabled={!name.trim()} type="submit">{t('保存', 'Save')}</button></div>
     </form> : view === 'delete' ? <div className="ah-session-delete">
-      <strong>删除会话？</strong>
-      <p>将把「{item.title}」的本机会话记录移到回收目录，并从列表移除。</p>
-      <div><button type="button" disabled={!allowed()} onClick={() => close()}>取消</button>
-        <button type="button" className="ah-danger" disabled={!allowed()} onClick={() => void act('delete-confirm')}>删除</button></div>
+      <strong>{t('删除会话？', 'Delete session?')}</strong>
+      <p>{t('将把「' + item.title + '」的本机会话记录移到回收目录，并从列表移除。', 'Moves the local transcript for "' + item.title + '" to the trash folder and removes it from the list.')}</p>
+      <div><button type="button" disabled={!allowed()} onClick={() => close()}>{t('取消', 'Cancel')}</button>
+        <button type="button" className="ah-danger" disabled={!allowed()} onClick={() => void act('delete-confirm')}>{t('删除', 'Delete')}</button></div>
     </div> : view === 'apps' ? <>
-      {row('back', ChevronLeft, '返回')}
+      {row('back', ChevronLeft, t('返回', 'Back'))}
       <hr/>
-      {row('resume', SquareTerminal, tab ? '切回 ' + labels[item.agent] : labels[item.agent] + ' · 续聊', '', !canResume && 'CLI 不可用')}
-      {row('folder', FolderOpen, '查看本项目会话')}
+      {row('resume', SquareTerminal, tab ? t('切回 ', 'Switch to ') + labels[item.agent] : labels[item.agent] + t(' · 续聊', ' · Resume'), '', !canResume && t('CLI 不可用', 'CLI unavailable'))}
+      {row('folder', FolderOpen, t('查看本项目会话', 'View project sessions'))}
     </> : <>
-      {row('pin', flags.pinned ? PinOff : Pin, flags.pinned ? '取消置顶' : '置顶会话')}
+      {row('pin', flags.pinned ? PinOff : Pin, flags.pinned ? t('取消置顶', 'Unpin') : t('置顶会话', 'Pin session'))}
       <hr/>
-      {row('rename', PencilLine, '重命名', 'G')}
-      {row('unread', flags.unread ? MailOpen : Mail, flags.unread ? '标为已读' : '标为未读', 'U')}
+      {row('rename', PencilLine, t('重命名', 'Rename'), 'G')}
+      {row('unread', flags.unread ? MailOpen : Mail, flags.unread ? t('标为已读', 'Mark read') : t('标为未读', 'Mark unread'), 'U')}
       <hr/>
-      {row('fork', GitFork, '分叉会话', 'F', !forkable && (id ? 'CLI 或宿主不支持分叉' : noId))}
+      {row('fork', GitFork, t('分叉会话', 'Fork session'), 'F', !forkable && (id ? t('CLI 或宿主不支持分叉', 'CLI or host does not support forking') : noId))}
       <hr/>
-      {row('copy', Copy, '复制 Session ID', '', !id && noId)}
-      {row('export', Download, '导出为 Markdown', '', tab ? '终端标签不支持导出' : !canExport && noId)}
-      {row('apps', SquareArrowOutUpRight, '在应用中打开')}
+      {row('copy', Copy, t('复制 Session ID', 'Copy session ID'), '', !id && noId)}
+      {row('export', Download, t('导出为 Markdown', 'Export as Markdown'), '', tab ? t('终端标签不支持导出', 'Not available for terminal tabs') : !canExport && noId)}
+      {row('apps', SquareArrowOutUpRight, t('在应用中打开', 'Open in app'))}
       <hr/>
-      {row('archive', flags.archived ? ArchiveRestore : Archive, flags.archived ? '恢复会话' : '归档会话', 'A')}
-      {row('delete', Trash2, '删除会话', '', !canDelete && (tab ? '终端标签请在标签上关闭' : !id ? noId : '暂不支持删除该智能体的本机会话'))}
+      {row('archive', flags.archived ? ArchiveRestore : Archive, flags.archived ? t('恢复会话', 'Unarchive session') : t('归档会话', 'Archive session'), 'A')}
+      {row('delete', Trash2, t('删除会话', 'Delete session'), '', !canDelete && (tab ? t('终端标签请在标签上关闭', 'Close terminal tabs from the tab strip') : !id ? noId : t('暂不支持删除该智能体的本机会话', 'Local session deletion is not supported for this agent')))}
     </>}
     {error && <div role="alert">{error}</div>}
   </div>
