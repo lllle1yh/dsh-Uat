@@ -10,12 +10,12 @@ const storage = () => join(homedir(), '.dsh', 'dsh-uat')
 const filename = 'providers-v1.json'
 const supported = agent => ['claude', 'codex', 'opencode', 'pi', 'qwen'].includes(agent)
 
-function powershell(script, input = '') {
+function powershell(script, input = '', timeout = 30000) {
   const command = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   return new Promise((resolve, reject) => {
     const child = execFile(command, ['-NoProfile', '-NonInteractive', '-Command',
       "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; " + script],
-      { windowsHide: true, timeout: 9000, maxBuffer: 65536 }, (err, stdout) => {
+      { windowsHide: true, timeout, maxBuffer: 65536 }, (err, stdout) => {
         if (err) reject(new Error('Windows 本地服务不可用，请重试'))
         else resolve(stdout.trim())
       })
@@ -27,11 +27,13 @@ function powershell(script, input = '') {
 async function protect(value, decrypt = false) {
   if (!windows) throw new Error('当前系统不支持本地配置加密')
   const input = decrypt ? value : Buffer.from(value, 'utf8').toString('base64')
-  const result = await powershell(
-    'Add-Type -AssemblyName System.Security; $bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd()); ' +
+  const script = 'Add-Type -AssemblyName System.Security; $bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd()); ' +
     '$result = [Security.Cryptography.ProtectedData]::' + (decrypt ? 'Unprotect' : 'Protect') +
     '($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser); ' +
-    '[Console]::Write([Convert]::ToBase64String($result))', input)
+    '[Console]::Write([Convert]::ToBase64String($result))'
+  let result
+  try { result = await powershell(script, input) }
+  catch { result = await powershell(script, input) }
   if (!result) throw new Error('无法读取本机密钥，请重新输入')
   return decrypt ? Buffer.from(result, 'base64').toString('utf8') : result
 }
