@@ -660,6 +660,12 @@ export function createWorkspace(ctx, options = {}) {
       } catch { /* return content so callers can fall back */ }
       return { filename, content }
     },
+    async migrateSession(item, targetCwd) {
+      const result = await api('migrateSession', { agent: item.agent, path: item.path || '', id: item.id || '', cwd: item.cwd || '', targetCwd })
+      freshUntil = 0
+      await refresh(true)
+      return result
+    },
     trashList() { return api('trashList') },
     async trashRestore(name) { const result = await api('trashRestore', { name }); freshUntil = 0; await refresh(true); return result },
     async trashEmpty() { const result = await api('trashEmpty'); freshUntil = 0; await refresh(true); return result },

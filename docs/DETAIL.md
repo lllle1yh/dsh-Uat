@@ -38,6 +38,8 @@ dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入�
 - 服务商接口地址支持任意合法 HTTP/HTTPS（含公网 IP），非本机 HTTP 会提示明文传输风险。
 - 添加服务商新增「接口协议」选择：OpenAI 兼容（Chat Completions）/ OpenAI Responses / Anthropic Messages，所有智能体都可自由选择。
 - 服务商协议会保存、复制、导出导入，用于模型列表请求及 OpenCode/Pi 启动协议映射。
+- 支持将 Claude Code 会话迁移到其他项目目录（移动 JSONL 与附属目录并改写 cwd）。
+- 修复 DeepSeek `/anthropic` 地址无法获取模型列表：自动尝试服务商根路径 `/v1/models`。
 
 ## 0.1.2 新增
 

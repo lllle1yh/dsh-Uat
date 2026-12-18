@@ -56,7 +56,7 @@
 
 - **多 CLI 历史**：读取各 CLI 本机保存的会话记录，在原始项目目录续聊或分叉。
 - **会话全文搜索**：支持按标题、项目路径和对话内容搜索；多个关键词用空格分隔，按 AND 匹配，结果附带高亮摘要与命中次数。
-- **会话操作**：支持置顶、重命名、标为未读、归档、删除、多选批量操作，以及「导出为 Markdown」。
+- **会话操作**：支持置顶、重命名、标为未读、归档、删除、多选批量操作，以及「导出为 Markdown」。Claude Code 会话还支持迁移到其他项目目录（移动转录与附属子会话并改写 cwd）。
 - **回收站**：删除的本机会话移入回收站，可还原到原目录或清空。
 
 ### 智能体管理
@@ -177,7 +177,7 @@ node .\install.mjs
 
 - **CC Switch 用户**：Claude Code / Codex 会自动检测 `~/.cc-switch`，服务商管理顶部显示检测到的配置数量和当前配置；保持「跟随当前配置」即可随 CC Switch 切换，无需在插件里重复添加。
 - **没有 CC Switch**：不会报错，可继续使用 CLI 原有登录，或添加插件本地服务商配置；OpenCode、Pi、Qwen Code 使用本地配置。
-- 添加本地配置时可选择 Anthropic / OpenAI / DeepSeek / Kimi Code / 智谱 GLM / Qwen Code / 本地网关模板，选择接口协议（OpenAI 兼容 Chat Completions / OpenAI Responses / Anthropic Messages），填写接口地址和 API Key 后点击「获取模型」。HTTP/HTTPS 地址都支持，非本机 HTTP 会提示明文风险。
+- 添加本地配置时可选择 Anthropic / OpenAI / DeepSeek / Kimi Code / 智谱 GLM / Qwen Code / 本地网关模板，选择接口协议（OpenAI 兼容 Chat Completions / OpenAI Responses / Anthropic Messages），填写接口地址和 API Key 后点击「获取模型」。HTTP/HTTPS 地址都支持，非本机 HTTP 会提示明文风险；`/anthropic` 结尾的端口会自动回退到服务商根路径获取模型列表。
 - 支持获取模型列表并收藏常用模型、测试连接与延迟、查询 API 余额、把项目绑定到指定服务商；当前默认服务商探测失败时会推荐可用的备用配置。
 - 「设置 → 用量」可按近 7 / 30 / 90 天统计 Claude Code 与 Codex 的 Token 消耗，并按常见公开模型单价估算费用（仅供参考）。
 - 「设置 → 数据」可导出/导入配置：包含界面偏好、启动预设、项目绑定、收藏和服务商元数据，默认不包含 API Key 或令牌；导入后的本地服务商需重新填写密钥。

@@ -30,6 +30,8 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
+import { createWriteStream } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
 import { listProfiles, profileOptions } from './src/cc-switch.js'
 import { providers, changeProvider, localOptions, listModels, probeProviders, providerBalance, nativeAuthStatus, exportProviderMetadata, importProviderMetadata } from './src/providers.js'
 import { usageStats } from './src/usage-stats.js'
@@ -1161,6 +1163,113 @@ async function openTerminal(args) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Claude Code session migration                                      */
+/* ------------------------------------------------------------------ */
+
+function claudeProjectDir(cwd) {
+  return String(cwd).replace(/[\/]+$/, '').replace(/[^a-zA-Z0-9]/g, '-')
+}
+
+function samePath(a, b) {
+  const norm = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  return norm(a) === norm(b)
+}
+
+async function migrateClaudeSession(state, args = {}) {
+  const agent = String(args.agent || '')
+  if (agent !== 'claude') throw new Error('目前仅支持迁移 Claude Code 会话')
+  const file = typeof args.path === 'string' ? args.path : ''
+  if (!file || !isInside(CLAUDE_ROOT, file) || !file.toLowerCase().endsWith('.jsonl')) throw new Error('会话路径无效')
+  const info = await stat(file).catch(() => null)
+  if (!info?.isFile()) throw new Error('会话文件不存在或已删除')
+  const id = basename(file, '.jsonl')
+  const targetRaw = typeof args.targetCwd === 'string' ? args.targetCwd.trim() : ''
+  if (!targetRaw || !isAbsolute(targetRaw)) throw new Error('请填写有效的目标项目目录')
+  const targetCwd = resolve(targetRaw)
+  const head = await readHead(file)
+  const oldCwd = claudeHeadInfo(head).cwd || (typeof args.cwd === 'string' ? args.cwd : '')
+  if (!oldCwd) throw new Error('无法读取会话原项目目录')
+  if (samePath(oldCwd, targetCwd)) throw new Error('目标项目与当前项目相同')
+  // Refuse to move a transcript that an active PTY may still be writing.
+  for (const term of state.terms?.values?.() || []) {
+    if (term.exited) continue
+    try {
+      const key = JSON.parse(term.slot?.key || '[]')
+      if (key[0] === 'claude' && key[2] === id) throw new Error('该会话正在运行，请先关闭对应终端标签后再迁移')
+    } catch (error) {
+      if (/正在运行/.test(error?.message || '')) throw error
+    }
+  }
+  await ensureWorkingDirectory(targetCwd)
+  const sourceDir = dirname(file)
+  const targetDir = join(CLAUDE_ROOT, claudeProjectDir(targetCwd))
+  const targetFile = join(targetDir, id + '.jsonl')
+  const sourceCompanion = join(sourceDir, id)
+  const targetCompanion = join(targetDir, id)
+  const sameDir = sourceDir.toLowerCase() === targetDir.toLowerCase()
+  await mkdir(targetDir, { recursive: true, mode: 0o700 })
+  if (!samePath(targetFile, file) && await stat(targetFile).then(() => true, () => false)) {
+    throw new Error('目标项目中已存在相同 ID 的会话')
+  }
+  const companionInfo = await stat(sourceCompanion).catch(() => null)
+  const hasCompanion = companionInfo?.isDirectory() === true
+  if (hasCompanion && !sameDir && await stat(targetCompanion).then(() => true, () => false)) {
+    throw new Error('目标项目中已存在同 ID 的附属会话目录')
+  }
+  const temp = join(targetDir, '.' + id + '.' + randomUUID() + '.migrating')
+  let cwdFields = 0
+  const input = createReadStream(file, { encoding: 'utf8' })
+  const lines = createInterface({ input, crlfDelay: Infinity })
+  async function* rewrite() {
+    for await (const line of lines) {
+      let text = line
+      if (line && line.trimStart().startsWith('{')) {
+        try {
+          const record = JSON.parse(line)
+          if (record && typeof record === 'object' && typeof record.cwd === 'string' && samePath(record.cwd, oldCwd)) {
+            record.cwd = targetCwd
+            text = JSON.stringify(record)
+            cwdFields++
+          }
+        } catch { /* keep raw line */ }
+      }
+      yield text + '\n'
+    }
+  }
+  try {
+    await pipeline(rewrite(), createWriteStream(temp, { mode: 0o600 }))
+  } catch (error) {
+    lines.close()
+    input.destroy()
+    await rm(temp, { force: true }).catch(() => {})
+    throw new Error('写入迁移后的会话文件失败：' + (error?.message || String(error)))
+  }
+  if (hasCompanion && !sameDir) {
+    try { await cp(sourceCompanion, targetCompanion, { recursive: true, force: false, errorOnExist: true }) }
+    catch (error) { await rm(temp, { force: true }).catch(() => {}); throw new Error('迁移附属会话目录失败：' + (error?.message || String(error))) }
+  }
+  try {
+    if (samePath(file, targetFile)) {
+      const backup = join(targetDir, '.' + id + '.' + randomUUID() + '.backup')
+      await rename(file, backup)
+      try { await rename(temp, targetFile) }
+      catch (error) { await rename(backup, file).catch(() => {}); throw error }
+      await rm(backup, { force: true }).catch(() => {})
+    } else {
+      await rename(temp, targetFile)
+      await unlink(file)
+    }
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {})
+    if (hasCompanion && !sameDir) await rm(targetCompanion, { recursive: true, force: true }).catch(() => {})
+    throw new Error('迁移会话文件失败：' + (error?.message || String(error)))
+  }
+  if (hasCompanion && !sameDir) await rm(sourceCompanion, { recursive: true, force: true }).catch(() => {})
+  try { state.cache?.clear?.() } catch { /* ignore */ }
+  return { migrated: true, agent: 'claude', id, from: oldCwd, to: targetCwd, path: targetFile, cwdFields }
+}
+
+/* ------------------------------------------------------------------ */
 /* Session export                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -1700,7 +1809,7 @@ async function dispatch(state, ctx, body, res) {
   const args = body?.args ?? {}
   switch (method) {
     case 'agents':
-      return { agents: await agentList(), providerApi: 1, softwareApi: 1, searchApi: 1, pluginUpdateApi: 1, providerInsightsApi: 1, usageStatsApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
+      return { agents: await agentList(), providerApi: 1, softwareApi: 1, searchApi: 1, pluginUpdateApi: 1, providerInsightsApi: 1, usageStatsApi: 1, sessionMigrateApi: 1, sessionFork: true, agentApi: 1, agentEdit: true, imageApi: 1 }
     case 'saveImage':
       return saveImage(args)
     case 'deleteSession':
@@ -1719,6 +1828,8 @@ async function dispatch(state, ctx, body, res) {
       return pluginUpdate(args)
     case 'exportSession':
       return exportSession(args)
+    case 'migrateSession':
+      return migrateClaudeSession(state, args)
     case 'saveAgent':
       return saveCustomAgent(args)
     case 'deleteAgent':

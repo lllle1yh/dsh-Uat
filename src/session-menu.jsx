@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Copy, Download, FolderOpen, GitFork, Mail, MailOpen, PencilLine, Pin, PinOff, SquareArrowOutUpRight, SquareTerminal, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Copy, Download, FolderInput, FolderOpen, GitFork, Mail, MailOpen, PencilLine, Pin, PinOff, SquareArrowOutUpRight, SquareTerminal, Trash2 } from 'lucide-react'
 import { sessionIdentity } from './session-state.js'
 import { labels } from './brand.jsx'
 
@@ -46,10 +46,17 @@ function Popup({ workspace, state, menu }) {
   const [view, setView] = useState('main')
   const [error, setError] = useState('')
   const [name, setName] = useState(item.title)
+  const [target, setTarget] = useState('')
+  const [migrating, setMigrating] = useState(false)
   const canResume = tab || !!id && state.agents[item.agent] === true
   const canExport = !tab && !!id && !!(item.path || id)
   const deletableAgents = ['claude', 'codex', 'opencode', 'pi', 'kimi', 'zcode', 'qwen', 'copilot', 'amp']
   const canDelete = !tab && !!id && deletableAgents.includes(item.agent)
+  const runningTab = state.tabs.some(tab => tab.agent === 'claude' && tab.resumeId === id && !['suspended', 'exited', 'error'].includes(tab.status))
+  const migrateBlocked = tab ? t('终端标签不支持迁移', 'Move from the session history menu instead') : item.agent !== 'claude' ? t('目前仅支持迁移 Claude Code 会话', 'Only Claude Code sessions can be moved for now') : !id || !item.path ? noId : runningTab ? t('请先关闭正在运行该会话的终端标签', 'Close the running terminal tab for this session first') : ''
+  const canMigrate = !migrateBlocked
+  const knownProjects = [...new Set([item.cwd, ...(state.history || []).map(row => row.cwd), ...(state.previous || []).map(row => row.cwd), state.cwd].filter(Boolean))]
+    .filter(path => path.toLowerCase() !== String(item.cwd || '').toLowerCase())
   const forkable = !!id && state.agents[item.agent] === true &&
     (state.sessionFork === true || state.sessionFork?.[item.agent])
   const noId = t('尚未取得原生会话 ID', 'Native session ID not captured yet')
@@ -68,6 +75,7 @@ function Popup({ workspace, state, menu }) {
     if (code === 'unread') return change({ unread: !flags.unread })
     if (code === 'archive') return change({ archived: !flags.archived })
     if (code === 'apps') return setView('apps')
+    if (code === 'migrate') return setView('migrate')
     if (code === 'back') return setView('main')
     if (code === 'copy') {
       if (!id) return
@@ -152,7 +160,24 @@ function Popup({ workspace, state, menu }) {
     {view === 'rename' ? <form onSubmit={e => { e.preventDefault(); if (name.trim()) change({ title: name.trim() }) }}>
       <label>{t('重命名会话', 'Rename session')}<input autoFocus required maxLength={160} value={name} onChange={e => setName(e.target.value)}/></label>
       <div><button type="button" onClick={() => close()}>{t('取消', 'Cancel')}</button><button disabled={!name.trim()} type="submit">{t('保存', 'Save')}</button></div>
-    </form> : view === 'delete' ? <div className="ah-session-delete">
+    </form> : view === 'migrate' ? <div className="ah-session-migrate">
+      <strong>{t('迁移到其他项目', 'Move to another project')}</strong>
+      <p>{t('将把这条 Claude Code 会话的转录和附属子会话目录移动到目标项目，之后在目标项目下续聊；原项目不再显示。', 'Moves this Claude Code transcript and its companion subagent folder to the target project. Resume it there; it will no longer appear under the original project.')}</p>
+      <label>{t('目标项目目录', 'Target project folder')}
+        <input autoFocus required value={target} onChange={e => { setTarget(e.target.value); setError('') }} placeholder="C:\path\to\project" list="ah-migrate-projects"/>
+      </label>
+      <datalist id="ah-migrate-projects">{knownProjects.map(path => <option key={path} value={path}/>)}</datalist>
+      {knownProjects.length > 0 && <div className="ah-session-migrate-projects">
+        {knownProjects.slice(0, 6).map(path => <button type="button" className="ah-link" key={path} title={path} onClick={() => setTarget(path)}>{path}</button>)}
+      </div>}
+      <div><button type="button" disabled={migrating} onClick={() => { setError(''); setView('main') }}>{t('取消', 'Cancel')}</button>
+        <button type="button" className="ah-primary" disabled={migrating || !target.trim() || !canMigrate} onClick={async () => {
+          if (!target.trim() || migrating) return
+          setMigrating(true); setError('')
+          try { await workspace.migrateSession(item, target.trim()); close(false) }
+          catch (err) { setError(String(err?.message || err)); setMigrating(false) }
+        }}>{migrating ? t('迁移中…', 'Moving…') : t('确认迁移', 'Move session')}</button></div>
+    </div> : view === 'delete' ? <div className="ah-session-delete">
       <strong>{t('删除会话？', 'Delete session?')}</strong>
       <p>{t('将把「' + item.title + '」的本机会话记录移到回收目录，并从列表移除。', 'Moves the local transcript for "' + item.title + '" to the trash folder and removes it from the list.')}</p>
       <div><button type="button" disabled={!allowed()} onClick={() => close()}>{t('取消', 'Cancel')}</button>
@@ -170,6 +195,7 @@ function Popup({ workspace, state, menu }) {
       <hr/>
       {row('fork', GitFork, t('分叉会话', 'Fork session'), 'F', !forkable && (id ? t('CLI 或宿主不支持分叉', 'CLI or host does not support forking') : noId))}
       <hr/>
+      {row('migrate', FolderInput, t('迁移到其他项目…', 'Move to another project…'), '', migrateBlocked)}
       {row('copy', Copy, t('复制 Session ID', 'Copy session ID'), '', !id && noId)}
       {row('export', Download, t('导出为 Markdown', 'Export as Markdown'), '', tab ? t('终端标签不支持导出', 'Not available for terminal tabs') : !canExport && noId)}
       {row('apps', SquareArrowOutUpRight, t('在应用中打开', 'Open in app'))}

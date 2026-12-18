@@ -137,6 +137,15 @@ test('provider model list API accepts OpenAI and Anthropic responses with URL fa
     return { status: 200, ok: true, text: async () => JSON.stringify({ data: [{ id: 'claude-model' }] }) }
   })
   assert.deepEqual(anthropic.models, ['claude-model'])
+  const deepseekSeen = []
+  const deepseek = await listModels({ agent: 'claude', endpoint: 'https://api.deepseek.com/anthropic', auth: 'bearer', apiKey: 'sample-key' }, async (url, init) => {
+    deepseekSeen.push(url)
+    assert.equal(init.headers.Authorization, 'Bearer sample-key')
+    if (url.includes('/anthropic/')) return { status: 404, ok: false }
+    return { status: 200, ok: true, text: async () => JSON.stringify({ data: [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }] }) }
+  })
+  assert.deepEqual(deepseek.models, ['deepseek-flash', 'deepseek-v4-pro'])
+  assert.equal(deepseekSeen[0], 'https://api.deepseek.com/v1/models')
   await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: '' }, async () => ({})), /API Key/)
   await assert.rejects(listModels({ agent: 'codex', endpoint: 'https://example.invalid', apiKey: 'bad-key' }, async () => ({ status: 401, ok: false })), /鉴权失败/)
 })

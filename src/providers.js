@@ -324,11 +324,16 @@ const modelCacheTtl = 5 * 60_000
 function modelUrls(agent, endpoint) {
   const base = endpoint.replace(/\/+$/, '')
   const urls = []
-  if (/\/v1$/i.test(base)) urls.push(base + '/models')
-  else {
-    urls.push(base + '/v1/models')
-    urls.push(base + '/models')
+  const addBase = value => {
+    const clean = value.replace(/\/+$/, '')
+    if (!clean) return
+    if (/\/v1$/i.test(clean)) urls.push(clean + '/models')
+    else { urls.push(clean + '/v1/models'); urls.push(clean + '/models') }
   }
+  // Anthropic-compatible endpoints (e.g. DeepSeek /anthropic, Kimi /anthropic)
+  // mount Messages under /anthropic, while the model list usually lives at the provider root.
+  if (/\/anthropic$/i.test(base)) addBase(base.replace(/\/anthropic$/i, ''))
+  addBase(base)
   return [...new Set(urls)]
 }
 
