@@ -10,11 +10,12 @@ import { nativeProjects, sessionProject } from './native-workspace.js'
 import { NativeSessions } from './native-sessions.jsx'
 import { ProviderDialog } from './provider-dialog.jsx'
 import providerStyles from './provider-dialog.css'
-import { AppCenter } from './app-center.jsx'
+import { AppCenter, AppBackgroundTasks } from './app-center.jsx'
 import appStyles from './app-center.css'
 import sessionStyles from './session-menu.css'
 import { sessionTrigger } from './session-menu.jsx'
 import { TerminalThemePicker } from './terminal-theme-picker.jsx'
+import { MigrateDialog } from './migrate-dialog.jsx'
 import settingsStyles from './settings-dialog.css'
 
 const PANEL_ID = 'dsh-uat'
@@ -538,8 +539,8 @@ export default {
       const entries = [
         [{ name: 'shell.overlay', id: 'dsh-uat.sessions' }, () => <>
           <UnifiedTabsPortal workspace={workspace}/><NativeViewUpdateMarker workspace={workspace}/><ChatTerminalPortal workspace={workspace}/>
-          <NativeSessions workspace={workspace}/><ProviderDialog workspace={workspace}/>
-          <AppCenter workspace={workspace}/>
+          <NativeSessions workspace={workspace}/><ProviderDialog workspace={workspace}/><MigrateDialog workspace={workspace}/>
+          <AppCenter workspace={workspace}/><AppBackgroundTasks workspace={workspace}/>
         </>],
         ...Object.keys(labels).map(agent => [
           { name: 'contextMenu.icon', key: 'dsh-uat.' + agent }, () => <Brand agent={agent} size={16}/>,

@@ -89,3 +89,15 @@
 .ah-plugin-update[data-update=true] button { background:var(--blue); border-color:var(--blue); color:#fff; }
 .ah-plugin-update button:disabled { opacity:.5; cursor:default; }
 .ah-plugin-update a { color:var(--blue); border:0; background:none; }
+
+.ah-bg-tasks { position:fixed; right:18px; bottom:46px; z-index:2147483000; display:flex; flex-direction:column; gap:8px; align-items:flex-end; pointer-events:none; font:12px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif }
+.ah-bg-task, .ah-bg-toast { pointer-events:auto; background:var(--dsw-alias-bg-base,#fff); color:var(--dsw-alias-label-primary,#24272c); border:1px solid var(--dsw-alias-border-l1,#e5e7ec); border-radius:10px; box-shadow:0 6px 24px #0002 }
+.ah-bg-task { display:flex; align-items:center; gap:8px; padding:8px 12px; cursor:pointer; max-width:min(380px,82vw); font:inherit }
+.ah-bg-task:hover { border-color:var(--dsw-alias-brand-primary,#3768d8) }
+.ah-bg-task-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.ah-bg-progress { color:var(--dsw-alias-label-secondary,#69717d); font-size:11px; white-space:nowrap }
+.ah-bg-toast { display:flex; align-items:center; gap:8px; padding:8px 10px; max-width:min(400px,86vw) }
+.ah-bg-toast[data-error=true] { border-color:#c4494055; color:#c44940 }
+.ah-bg-toast span { min-width:0; overflow-wrap:anywhere }
+.ah-bg-toast button { border:0; background:none; color:inherit; cursor:pointer; padding:2px; display:inline-flex }
+.ah-app-feedback .ah-bg-hint { width:100%; color:var(--muted); font-size:11px }

@@ -84,6 +84,12 @@ export function createAppCenter({ request, read, save, onChanged }) {
       if (state.job?.status === 'running') statusTimer = setTimeout(() => poll(generation), 3500)
     }
   }
+  // Reattach to a background host job after closing/reopening the dialog or reloading the page.
+  async function syncJob() {
+    if (disposed) return
+    const generation = jobGeneration
+    await poll(generation)
+  }
   async function invoke(action, id, location) {
     if (disposed || !state.ready || state.pending || state.loading || state.checking) return
     const running = state.job?.status === 'running'
@@ -122,7 +128,13 @@ export function createAppCenter({ request, read, save, onChanged }) {
       patch({ visible: true, focus: '' })
       void load()
     },
-    hide() { patch({ visible: false }) },
+    hide() {
+      patch({ visible: false })
+      if (state.job?.status === 'running') {
+        clearTimeout(statusTimer)
+        statusTimer = setTimeout(() => poll(jobGeneration), 850)
+      }
+    },
     auto(value) {
       save('check-updates', value ? '1' : '0')
       patch({ auto: value })
@@ -135,7 +147,7 @@ export function createAppCenter({ request, read, save, onChanged }) {
       patch({ autoUpdate: value })
       if (value) void load(true)
     },
-    load, invoke,
+    load, invoke, syncJob,
     dispose() {
       disposed = true
       clearTimeout(statusTimer)

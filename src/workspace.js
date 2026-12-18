@@ -125,7 +125,7 @@ export function createWorkspace(ctx, options = {}) {
     font: storedFont >= 9 && storedFont <= 22 ? storedFont : 14,
     terminalTheme: normalizeTheme(read('terminal-theme-v1')),
     busy: false, history: [], agents: {}, agentList: [], errors: [], filters: initialFilters,
-    sessionFlags: readFlags(read('session-flags-v1')), archived: [], sessionMenu: null, sessionFork: false,
+    sessionFlags: readFlags(read('session-flags-v1')), archived: [], sessionMenu: null, migrateDialog: null, sessionFork: false,
     projects: readProjects(read('projects-v1')), menuOpen: false,
     profiles: [], choices: savedChoices(), profileError: '', loadingProfiles: false, canOpen: false, canSave: false,
     hasSwitchProfiles: false, providerReady: false, providerDialog: null,
@@ -616,6 +616,7 @@ export function createWorkspace(ctx, options = {}) {
     ctx, apps, refresh, refreshProfiles, project, open, close, select,
     changeSession,
     setSessionMenu(sessionMenu) { patch({ sessionMenu }) },
+    setMigrateDialog(migrateDialog) { patch({ migrateDialog }) },
     forkSession(item, id) {
       if (!id || !(state.sessionFork === true || state.sessionFork[item.agent]) || state.agents[item.agent] !== true) return
       open({ agent: item.agent, cwd: item.cwd, title: item.title + ' · 分叉', forkSource: id })
@@ -661,7 +662,13 @@ export function createWorkspace(ctx, options = {}) {
       return { filename, content }
     },
     async migrateSession(item, targetCwd) {
-      const result = await api('migrateSession', { agent: item.agent, path: item.path || '', id: item.id || '', cwd: item.cwd || '', targetCwd })
+      let result
+      try {
+        result = await api('migrateSession', { agent: item.agent, path: item.path || '', id: item.id || '', cwd: item.cwd || '', targetCwd })
+      } catch (error) {
+        if (/unknown method/i.test(error?.message || '')) throw new Error('宿主尚未更新：请完全退出 DSH（包括托盘进程）后重新打开再试')
+        throw error
+      }
       freshUntil = 0
       await refresh(true)
       return result

@@ -105,7 +105,7 @@ function CenterDialog({ workspace, state }) {
       <PanelsTopLeft size={19}/><strong id="ah-app-center-title">{t('智能体管理', 'Agent management')}</strong>
       <button type="button" title={t('重新检测本机', 'Rescan this machine')} aria-label={t('重新检测本机', 'Rescan this machine')} disabled={busy} onClick={() => { void workspace.refresh(true); void apps.load() }}>
         <RefreshCw size={16} className={loading ? 'ah-rotating' : ''}/></button>
-      <button type="button" title={t('关闭', 'Close')} aria-label={t('关闭智能体管理', 'Close agent management')} onClick={apps.hide}><X size={18}/></button>
+      <button type="button" title={running ? t('关闭（更新会在后台继续）', 'Close (updates continue in the background)') : t('关闭', 'Close')} aria-label={t('关闭智能体管理', 'Close agent management')} onClick={apps.hide}><X size={18}/></button>
     </header>
     <div className="ah-app-summary">
       <span>{loading ? t('正在检测本机…', 'Scanning this machine…') : listed.length ? t('已安装 ', 'Installed ') + count + ' / ' + listed.length : t('本机智能体', 'Local agents')}
@@ -118,6 +118,8 @@ function CenterDialog({ workspace, state }) {
       {job.status === 'success' && <Check size={15}/>}
       <span>{items.find(item => item.id === job.id)?.name} · {job.message || statusLabel(job.status)}</span>
       {running && <button type="button" disabled={pending} onClick={() => apps.invoke('cancel')}>{t('取消', 'Cancel')}</button>}
+      {running && <button type="button" onClick={() => apps.hide()}>{t('后台运行', 'Run in background')}</button>}
+      {running && <small className="ah-bg-hint">{t('关闭窗口后会在后台继续，完成后会通知', 'Continues in the background if you close this dialog; you will be notified when done')}</small>}
       {running && <progress max="100" value={Number.isFinite(job.progress) ? job.progress : undefined}/>}
     </div>}
     <AgentCatalog workspace={workspace} items={listed} busy={busy} Row={(props) => <SoftwareRow {...props} lang={lang}/>}/>
@@ -133,3 +135,66 @@ export function AppCenter({ workspace }) {
   const state = useSyncExternalStore(workspace.apps.subscribe, workspace.apps.snapshot)
   return state.visible ? <CenterDialog workspace={workspace} state={state}/> : null
 }
+
+
+export function AppBackgroundTasks({ workspace }) {
+  const state = useSyncExternalStore(workspace.apps.subscribe, workspace.apps.snapshot)
+  const [toast, setToast] = React.useState(null)
+  const previous = React.useRef(null)
+  const toastTimer = React.useRef(null)
+  const en = workspace.snapshot().language === 'en'
+  const t = (zh, text) => en ? text : zh
+  const job = state.job
+  const name = state.items.find(item => item.id === job?.id)?.name || labelsMap[job?.id] || job?.id || ''
+  const stateRef = React.useRef(state)
+  stateRef.current = state
+  React.useEffect(() => {
+    const wake = () => {
+      const current = stateRef.current
+      if (current.job?.status === 'running' || !current.ready) void workspace.apps.syncJob?.()
+    }
+    const visibility = () => { if (document.visibilityState === 'visible') wake() }
+    document.addEventListener('visibilitychange', visibility)
+    window.addEventListener('focus', wake)
+    wake()
+    return () => {
+      document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('focus', wake)
+    }
+  }, [workspace])
+  React.useEffect(() => {
+    const prior = previous.current
+    previous.current = job?.status || null
+    if (prior === 'running' && job && job.status !== 'running' && !state.visible) {
+      const text = job.status === 'success'
+        ? (name + ' · ' + (job.message || t('已完成', 'done')))
+        : job.status === 'cancelled'
+          ? (name + ' · ' + t('已取消', 'cancelled'))
+          : (name + ' · ' + (job.message || t('执行失败', 'failed')))
+      setToast({ text, error: job.status === 'error' })
+      clearTimeout(toastTimer.current)
+      toastTimer.current = setTimeout(() => setToast(null), 6000)
+      try {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          new Notification(job.status === 'success' ? t('后台更新完成', 'Background update finished') : t('后台更新结束', 'Background update ended'), { body: text })
+        }
+      } catch { /* ignore */ }
+    }
+  }, [job, state.visible])
+  React.useEffect(() => () => clearTimeout(toastTimer.current), [])
+  if (!toast && !(job?.status === 'running' && !state.visible)) return null
+  const percent = Number.isFinite(job?.progress) ? Math.max(0, Math.min(100, Math.round(job.progress))) : null
+  return <div className="ah-bg-tasks" role="status" aria-live="polite">
+    {job?.status === 'running' && !state.visible && <button type="button" className="ah-bg-task" onClick={() => workspace.apps.agents()} title={t('打开智能体管理', 'Open agent management')}>
+      <RefreshCw size={14} className="ah-rotating"/>
+      <span className="ah-bg-task-text">{t('后台' + (job.action === 'update' ? '更新 ' : '安装 '), 'Background ' + (job.action === 'update' ? 'update: ' : 'install: ')) + name}{(job.message && !/^正在(更新|安装|后台)/.test(job.message)) ? ' · ' + job.message : ''}</span>
+      <span className="ah-bg-progress">{percent != null ? percent + '%' : t('运行中', 'running')}</span>
+    </button>}
+    {toast && <div className="ah-bg-toast" data-error={toast.error || undefined} role={toast.error ? 'alert' : 'status'}>
+      <span>{toast.text}</span>
+      <button type="button" onClick={() => setToast(null)} aria-label={t('关闭', 'Close')}><X size={13}/></button>
+    </div>}
+  </div>
+}
+
+const labelsMap = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', kimi: 'Kimi Code', zcode: 'ZCode', pi: 'Pi', qwen: 'Qwen Code', copilot: 'GitHub Copilot CLI', amp: 'Amp' }
