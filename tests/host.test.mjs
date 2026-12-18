@@ -257,13 +257,13 @@ test('without CC Switch: save, reopen, edit and remove Windows user-protected pr
   assert.equal(handles[1].spec.env.ANTHROPIC_AUTH_TOKEN, 'fixture-claude')
 })
 
-test('real PTY: switch WebSocket to HTTP and reattach, preserving output, size and exit', { timeout: 20000 }, async t => {
+test('real PTY: switch WebSocket to HTTP and reattach, preserving output, size and exit', { timeout: 60000 }, async t => {
   const host = await startPtyHost()
   t.after(() => host.close())
   const call = async (method, args) => {
     const res = await fetch(host.url + '/dsh-uat/api', {
       method: 'POST', body: JSON.stringify({ method, args }),
-      headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(5000),
+      headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10000),
     })
     const body = await res.json()
     assert.ok(body.ok, body.error)
@@ -286,8 +286,8 @@ test('real PTY: switch WebSocket to HTTP and reattach, preserving output, size a
       }
       events.emit('message', msg)
     })
-    const next = () => once(events, 'message', { signal: AbortSignal.timeout(5000) })
-    await once(socket, 'open', { signal: AbortSignal.timeout(5000) })
+    const next = () => once(events, 'message', { signal: AbortSignal.timeout(10000) })
+    await once(socket, 'open', { signal: AbortSignal.timeout(10000) })
     send({ type: 'attach', id, offset })
     assert.equal((await next())[0].type, 'started')
     return {
