@@ -45,10 +45,8 @@
 
 <div align="center">
   <a href="media/dsh-Uat-Custom.mp4"><img src="media/dsh-Uat-Custom.gif" alt="dsh-Uat 介绍视频" width="100%"></a>
-  <p><a href="media/dsh-Uat-Custom.mp4">▶ 下载完整介绍视频（MP4）</a></p>
+  <p><a href="media/dsh-Uat-Custom.mp4">▶ 打开完整介绍视频（MP4）</a></p>
 </div>
-
-> GitHub 会过滤 README 中的 `<video>` 标签，这里使用与视频同步的 GIF 内嵌预览并自动循环播放；点击画面或下方链接可打开完整 MP4。
 
 ## 功能特性
 
