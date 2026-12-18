@@ -365,7 +365,7 @@ function UsageTab({ workspace, t }) {
 }
 
 function AboutTab({ workspace, t }) {
-  const [info, setInfo] = useState(null)
+  const [info, setInfo] = useState(() => workspace.snapshot().pluginUpdateInfo || null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   async function check(force) {
@@ -376,7 +376,7 @@ function AboutTab({ workspace, t }) {
     } catch (error) { setInfo({ error: String(error?.message || error) }) }
     finally { setBusy(false) }
   }
-  useEffect(() => { void check(false) }, [])
+  useEffect(() => { void check(true) }, [])
   const command = info?.command || 'dsh plugin --profile web update dsh-uat'
   const version = info?.current || ''
   const issueLink = (title, body) => 'https://github.com/lllle1yh/dsh-Uat/issues/new?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body)
@@ -454,7 +454,9 @@ export function SettingsDialog({ workspace, onClose }) {
     </header>
     <div className="ah-settings-tabs" role="tablist">
       {tabs.map(([id, Icon, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} data-active={tab === id || undefined}
-        onClick={() => setTab(id)}><Icon size={14}/>{label}</button>)}
+        onClick={() => setTab(id)}><Icon size={14}/>{label}
+        {id === 'about' && state.pluginUpdateInfo?.updateAvailable && <i className="ah-red-dot ah-red-dot-btn" title={t('发现插件新版本', 'Plugin update available')} aria-label={t('发现插件新版本', 'Plugin update available')}/>}
+      </button>)}
     </div>
     <div className="ah-settings-body">
       {tab === 'general' && <GeneralTab workspace={workspace} state={state} t={t}/>}

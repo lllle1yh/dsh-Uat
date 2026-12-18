@@ -122,3 +122,5 @@
 .ah-settings .ah-feedback-button { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border:1px solid var(--line); border-radius:6px; background:var(--quiet); color:var(--ink); font-size:12px }
 .ah-settings .ah-feedback-button:hover { background:var(--hover) }
 .ah-settings .ah-feedback-link { color:var(--blue); font-size:11.5px; margin-left:2px }
+
+.ah-settings-tabs button .ah-red-dot { margin-left:1px; align-self:flex-start; margin-top:1px }
