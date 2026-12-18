@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import { join } from 'node:path'
 import { changeProvider, localOptions, listModels, providerBalance, exportProviderMetadata, importProviderMetadata, providers } from '../src/providers.js'
+import { validEndpoint } from '../src/cc-switch.js'
 import { listProfiles, launchOptions } from '../src/cc-switch.js'
 
 async function isolated(t) {
@@ -29,9 +30,10 @@ test('provider validation rejects invalid routing fields before writes', async t
     [{ sonnet: 'invalid alias', agent: 'claude' }, /模型/],
     [{ effort: 'invalid' }, /推理强度/],
     [{ endpoint: 'https://example.invalid/v1/responses' }, /根地址/],
-    [{ endpoint: 'http://example.invalid' }, /HTTPS/],
     [{ apiKey: 'Bearer sample' }, /前缀/],
   ]) await assert.rejects(changeProvider({ ...base, ...values }), expected)
+  assert.equal(validEndpoint('http://39.102.121.4:3000/v1'), true)
+  assert.equal(validEndpoint('javascript:alert(1)'), false)
 })
 
 test('native auth, alias models, and reasoning survive encrypted local round trips', { skip: process.platform !== 'win32' }, async t => {
@@ -65,6 +67,15 @@ test('native auth, alias models, and reasoning survive encrypted local round tri
   assert.equal(piModels.providers['dsh-uat'].baseUrl, base.endpoint)
   assert.equal(piModels.providers['dsh-uat'].apiKey, 'sample-pi')
   assert.equal(piModels.providers['dsh-uat'].models[0].id, 'example-model')
+  const opencodeAnthropic = await changeProvider({ ...base, name: 'Demo Anthropic', agent: 'opencode', protocol: 'anthropic', apiKey: 'sample-oc-a' })
+  const ocAnthropic = JSON.parse((await localOptions('opencode', opencodeAnthropic.id)).env.OPENCODE_CONFIG_CONTENT)
+  assert.equal(ocAnthropic.provider['dsh-uat'].npm, '@ai-sdk/anthropic')
+  const piResponses = await changeProvider({ ...base, name: 'Demo Responses', agent: 'pi', protocol: 'openai-responses', apiKey: 'sample-pi-r' })
+  const piResponsesModels = JSON.parse(await readFile(join((await localOptions('pi', piResponses.id)).env.PI_CODING_AGENT_DIR, 'models.json'), 'utf8'))
+  assert.equal(piResponsesModels.providers['dsh-uat'].api, 'openai-responses')
+  const claudeProtocol = await changeProvider({ ...base, name: 'Demo Chat', agent: 'claude', protocol: 'openai-chat', apiKey: 'sample-claude-chat' })
+  assert.equal((await localOptions('claude', claudeProtocol.id)).env.ANTHROPIC_MODEL, 'example-model')
+  await assert.rejects(changeProvider({ ...base, name: 'Bad Proto', agent: 'claude', protocol: 'invalid', apiKey: 'sample' }), /接口协议/)
   const qwen = await changeProvider({ ...base, agent: 'qwen', apiKey: 'sample-qwen' })
   const qwenLaunch = await localOptions('qwen', qwen.id)
   assert.deepEqual(qwenLaunch.args, [])

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Activity, Check, Database, Download, Info, Languages, Pencil, Play, Plus, RefreshCw, Settings, ShieldAlert, Star, Terminal, Trash2, TrendingUp, Upload, X } from 'lucide-react'
+import { Activity, Bug, Check, Database, Download, Info, Languages, Lightbulb, Pencil, Play, Plus, RefreshCw, Settings, ShieldAlert, Star, Terminal, Trash2, TrendingUp, Upload, X } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
 
 const agentOrder = ['claude', 'codex', 'opencode', 'kimi', 'zcode', 'pi', 'qwen', 'copilot', 'amp']
@@ -378,6 +378,10 @@ function AboutTab({ workspace, t }) {
   }
   useEffect(() => { void check(false) }, [])
   const command = info?.command || 'dsh plugin --profile web update dsh-uat'
+  const version = info?.current || ''
+  const issueLink = (title, body) => 'https://github.com/lllle1yh/dsh-Uat/issues/new?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body)
+  const bugLink = issueLink('[Bug] ', '### ' + t('问题描述', 'What happened') + '\n\n\n### ' + t('复现步骤', 'Steps to reproduce') + '\n\n\n### ' + t('环境', 'Environment') + '\n- dsh-Uat: ' + (version ? 'v' + version : '') + '\n- DSH:\n- OS: Windows\n')
+  const featureLink = issueLink('[Feature] ', '### ' + t('想要的功能', 'Feature') + '\n\n\n### ' + t('使用场景', 'Use case') + '\n\n')
   return <div className="ah-settings-pane">
     <section className="ah-settings-section">
       <h4><Info size={15}/>{t('关于 dsh-Uat', 'About dsh-Uat')}</h4>
@@ -391,6 +395,26 @@ function AboutTab({ workspace, t }) {
         <code>{command}</code>
         <button type="button" className="ah-link" onClick={() => { try { void navigator.clipboard?.writeText(command).then(() => setCopied(true)).catch(() => {}) } catch { /* ignore */ } }}>{copied ? t('已复制', 'Copied') : t('复制命令', 'Copy command')}</button>
       </div>}
+      <div className="ah-star-card">
+        <div>
+          <strong>{t('喜欢 dsh-Uat？', 'Enjoying dsh-Uat?')}</strong>
+          <span>{t('如果它帮你更方便地管理智能体会话，欢迎到 GitHub 点个 Star 支持一下。', 'If it helps manage your agent sessions inside DSH, consider giving it a Star on GitHub.')}</span>
+        </div>
+        <a className="ah-star-button" href="https://github.com/lllle1yh/dsh-Uat" target="_blank" rel="noreferrer">
+          <Star size={14} fill="currentColor"/>{t('在 GitHub 点 Star', 'Star on GitHub')}
+        </a>
+      </div>
+      <div className="ah-feedback-card">
+        <div>
+          <strong>{t('问题反馈与功能建议', 'Feedback & feature requests')}</strong>
+          <span>{t('遇到问题或有新的想法，可以在 GitHub 提交 Issue，方便跟踪和回复。', 'Found a bug or have an idea? Open an issue on GitHub so it can be tracked and answered.')}</span>
+        </div>
+        <div className="ah-feedback-actions">
+          <a className="ah-feedback-button" href={bugLink} target="_blank" rel="noreferrer"><Bug size={14}/>{t('提交问题', 'Report a bug')}</a>
+          <a className="ah-feedback-button" href={featureLink} target="_blank" rel="noreferrer"><Lightbulb size={14}/>{t('功能建议', 'Feature request')}</a>
+          <a className="ah-feedback-link" href="https://github.com/lllle1yh/dsh-Uat/issues" target="_blank" rel="noreferrer">{t('查看问题列表', 'View issues')}</a>
+        </div>
+      </div>
       <p className="ah-settings-hint">{t('dsh-Uat 是 DeepSeek Harness 插件，将本机 CLI 智能体接入 DSH 会话页。插件不会代理模型请求，也不修改 CLI 历史或全局配置。', 'dsh-Uat is a DeepSeek Harness plugin that embeds local CLI agents into DSH conversation tabs. It never proxies model requests or modifies CLI history or global configs.')}</p>
       <div className="ah-about-links">
         <a href="https://github.com/lllle1yh/dsh-Uat" target="_blank" rel="noreferrer">GitHub</a>

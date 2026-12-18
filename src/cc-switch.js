@@ -28,7 +28,7 @@ export function validEndpoint(value) {
   if (typeof value !== 'string' || !/^https?:\/\/[a-z0-9][a-z0-9.:-]*(?:\/[a-z0-9._/-]*)?$/i.test(value)) return false
   try {
     const url = new URL(value)
-    return url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname)
+    return url.protocol === 'https:' || url.protocol === 'http:'
   } catch { return false }
 }
 

@@ -55,6 +55,13 @@ const presetOptions = {
     { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080/v1', auth: 'bearer' },
   ],
 }
+const protocolOptions = ['openai-chat', 'openai-responses', 'anthropic']
+const defaultProtocol = agent => agent === 'claude' ? 'anthropic' : agent === 'codex' ? 'openai-responses' : 'openai-chat'
+const protocolLabels = {
+  'anthropic': ['Anthropic Messages', 'Anthropic Messages'],
+  'openai-chat': ['OpenAI 兼容（Chat Completions）', 'OpenAI compatible (Chat Completions)'],
+  'openai-responses': ['OpenAI Responses', 'OpenAI Responses'],
+}
 const modelPattern = '[a-zA-Z0-9._:\\/\\-]{1,160}'
 const starsKey = 'dsh-uat:provider-stars-v1'
 const legacyStarsKey = ['dsh', ['agent', 'hangar'].join('-')].join('-') + ':provider-stars-v1'
@@ -110,7 +117,11 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
   const [modelStars, setModelStars] = useState(readModelStars)
   const keyRef = useRef(null)
   const listId = 'ah-provider-models-' + agent
+  const protocol = protocolOptions.includes(values.protocol) ? values.protocol : defaultProtocol(agent)
+  const anthropic = protocol === 'anthropic'
   const currentModelKey = modelKey(agent, values.endpoint)
+  const endpointHost = (() => { try { return new URL(values.endpoint || '').hostname.toLowerCase() } catch { return '' } })()
+  const insecureHttp = /^http:/i.test(values.endpoint?.trim() || '') && !['localhost', '127.0.0.1', '::1'].includes(endpointHost)
   const favoriteModels = Array.isArray(modelStars[currentModelKey]) ? modelStars[currentModelKey] : []
   function toggleModelStar(id) {
     if (!id) return
@@ -134,10 +145,10 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
     const item = presetOptions[agent].find(entry => entry.id === id)
     if (!item) return
     if (id === 'custom') {
-      setValues({ ...values, name: '', endpoint: '', model: '', auth: values.auth || 'bearer' })
+      setValues({ ...values, name: '', endpoint: '', model: '', auth: values.auth || 'bearer', protocol: values.protocol || defaultProtocol(agent) })
       return
     }
-    setValues({ ...values, name: item.name, endpoint: item.endpoint, model: '', auth: item.auth || 'bearer' })
+    setValues({ ...values, name: item.name, endpoint: item.endpoint, model: '', auth: item.auth || 'bearer', protocol: defaultProtocol(agent) })
   }
   function updateEndpoint(endpoint) {
     setValues({ ...values, endpoint })
@@ -151,7 +162,7 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
     try {
       const result = await workspace.providerModels({
         agent, id: draft.id, endpoint: values.endpoint?.trim(), auth: values.auth || 'bearer',
-        apiKey: keyRef.current?.value || '',
+        protocol, apiKey: keyRef.current?.value || '',
       })
       const list = Array.isArray(result?.models) ? result.models : []
       setModels(list)
@@ -178,8 +189,14 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
     </div>}
     {draft.copy && <p>{t('已复制非敏感配置，请填写新密钥。', 'Copied non-sensitive fields; enter a new API key.')}</p>}
     <label>{t('名称', 'Name')}<input autoFocus required maxLength={64} {...field('name')} placeholder={t('例如：工作账号', 'e.g. Work account')}/></label>
+    <label>{t('接口协议', 'Interface protocol')}
+      <select name="protocol" value={protocol} onChange={e => setValues({ ...values, protocol: e.target.value })}>
+        {protocolOptions.map(id => <option key={id} value={id}>{t(protocolLabels[id][0], protocolLabels[id][1])}</option>)}
+      </select>
+    </label>
     <label>{t('接口地址', 'Endpoint')}<input type="url" required maxLength={500} value={values.endpoint || ''} onChange={e => updateEndpoint(e.target.value)} placeholder={preset[agent].endpoint}/></label>
-    <p>{claude ? t('Anthropic Messages 根地址，不含 /v1/messages。', 'Anthropic Messages root URL, without /v1/messages.') : opencode ? t('OpenAI 兼容接口根地址，通常以 /v1 结尾。', 'OpenAI-compatible root URL, usually ending in /v1.') : t('OpenAI Responses 根地址，通常以 /v1 结尾，不含 /responses。', 'OpenAI Responses root URL, usually ending in /v1, without /responses.')}</p>
+    <p>{protocol === 'anthropic' ? t('Anthropic Messages 根地址，不含 /v1/messages。', 'Anthropic Messages root URL, without /v1/messages.') : protocol === 'openai-responses' ? t('OpenAI Responses 根地址，通常以 /v1 结尾，不含 /responses。', 'OpenAI Responses root URL, usually ending in /v1, without /responses.') : t('OpenAI 兼容接口根地址，通常以 /v1 结尾（Chat Completions）。', 'OpenAI-compatible root URL, usually ending in /v1 (Chat Completions).')}</p>
+    {insecureHttp && <p className="ah-provider-warn" role="status">{t('当前使用 HTTP 明文连接，API Key 会以明文传输，建议改用 HTTPS。', 'This endpoint uses plain HTTP; your API key will be sent unencrypted. HTTPS is recommended.')}</p>}
     <div className="ah-provider-pair">
       <label>{t('模型 ID', 'Model ID')}
         <span className="ah-provider-model-field">
@@ -191,12 +208,12 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
           </button>
         </span>
       </label>
-      {claude ? <label>{t('鉴权方式', 'Auth type')}<select name="auth" value={values.auth || 'bearer'} onChange={e => setValues({ ...values, auth: e.target.value })}>
+      {anthropic ? <label>{t('鉴权方式', 'Auth type')}<select name="auth" value={values.auth || 'bearer'} onChange={e => setValues({ ...values, auth: e.target.value })}>
         <option value="bearer">Bearer Token</option><option value="api-key">Anthropic API Key</option>
-      </select></label> : opencode ? null : <label>{t('推理强度', 'Reasoning effort')}<select {...field('effort')}>
+      </select></label> : agent === 'codex' ? <label>{t('推理强度', 'Reasoning effort')}<select {...field('effort')}>
         <option value="">{t('沿用 Codex 设置', 'Use Codex setting')}</option>
         {['minimal', 'low', 'medium', 'high', 'xhigh'].map(level => <option key={level}>{level}</option>)}
-      </select></label>}
+      </select></label> : null}
     </div>
     <datalist id={listId}>{models.map(id => <option key={id} value={id}/>)}</datalist>
     {(models.length > 0 || favoriteModels.length > 0) && <div className="ah-model-picker">
@@ -317,13 +334,14 @@ function Manager({ workspace, agent }) {
     workspace.chooseProfile(agent, row?.id || '')
     close()
   }
-  function duplicate({ name, endpoint, model, auth, effort, sonnet, opus, haiku }) {
+  function duplicate({ name, endpoint, model, auth, effort, sonnet, opus, haiku, protocol }) {
     reset()
-    setEdit({ name: name.slice(0, 59) + t(' 副本', ' copy'), endpoint, model, auth, effort, sonnet, opus, haiku, copy: true })
+    setEdit({ name: name.slice(0, 59) + t(' 副本', ' copy'), endpoint, model, auth, effort, sonnet, opus, haiku, protocol, copy: true })
   }
   function renderRow(row) {
     const isDefault = selected === row.id
-    const detail = [row.model, row.endpoint, row.current ? t('CC Switch 当前', 'CC Switch current') : ''].filter(Boolean).join(' · ')
+    const protocol = protocolOptions.includes(row.protocol) ? row.protocol : defaultProtocol(agent)
+    const detail = [row.model, t(protocolLabels[protocol][0], protocolLabels[protocol][1]), row.endpoint, row.current ? t('CC Switch 当前', 'CC Switch current') : ''].filter(Boolean).join(' · ')
     const star = stars.has(row.id)
     return <div key={row.id}>
       <div className="ah-provider-item" data-selected={isDefault}>

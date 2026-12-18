@@ -9,6 +9,9 @@ const windows = process.platform === 'win32'
 const storage = () => join(homedir(), '.dsh', 'dsh-uat')
 const filename = 'providers-v1.json'
 const supported = agent => ['claude', 'codex', 'opencode', 'pi', 'qwen'].includes(agent)
+const allProtocols = ['openai-chat', 'openai-responses', 'anthropic']
+const defaultProtocol = agent => agent === 'claude' ? 'anthropic' : agent === 'codex' ? 'openai-responses' : 'openai-chat'
+const protocolOf = (agent, value) => allProtocols.includes(value) ? value : defaultProtocol(agent)
 
 function powershell(script, input = '', timeout = 30000) {
   const command = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -79,10 +82,11 @@ async function localRows() {
   }
 }
 
-function visible({ id, agent, name, endpoint, model, auth, sonnet, haiku, opus, effort, needsKey }) {
+function visible({ id, agent, name, endpoint, model, auth, sonnet, haiku, opus, effort, needsKey, protocol }) {
   const pending = needsKey === true
-  return { id, agent, name, endpoint, model, local: true, available: !pending, needsKey: pending,
-    ...(agent === 'claude' ? { auth: auth || 'bearer', sonnet, haiku, opus } : { effort }) }
+  const resolved = protocolOf(agent, protocol)
+  return { id, agent, name, endpoint, model, protocol: resolved, local: true, available: !pending, needsKey: pending,
+    ...(agent === 'claude' || resolved === 'anthropic' ? { auth: auth || 'bearer', sonnet, haiku, opus } : { effort }) }
 }
 
 export async function providers() {
@@ -100,16 +104,17 @@ export async function providers() {
     canOpen: !!(await app), hasSwitchProfiles: profiles.length > 0, notes }
 }
 
-function validate({ name, endpoint, model, agent, auth, haiku, sonnet, opus, effort }) {
+function validate({ name, endpoint, model, agent, auth, haiku, sonnet, opus, effort, protocol }) {
   if (!supported(agent)) throw new Error('请选择智能体')
   if (!name || name.length > 64 || /[\0\r\n]/.test(name)) throw new Error('请填写服务商名称')
-  if (!validEndpoint(endpoint) || endpoint.length > 500) throw new Error('请输入 HTTPS 接口地址，本机地址可使用 HTTP')
+  if (protocol && !allProtocols.includes(protocol)) throw new Error('请选择有效的接口协议')
+  if (!validEndpoint(endpoint) || endpoint.length > 500) throw new Error('请输入有效的 HTTP(S) 接口地址，建议使用 HTTPS')
   if (/\/(?:v1\/)?(?:responses|messages|chat\/completions)\/?$/i.test(endpoint)) throw new Error('请填写接口根地址，去掉末尾的消息或响应路径')
   const models = agent === 'claude' ? [model, haiku, sonnet, opus] : [model]
   if (!model || models.some(value => value && (typeof value !== 'string' || !/^[a-zA-Z0-9._:/-]{1,160}$/.test(value)))) {
     throw new Error('请填写有效的模型 ID')
   }
-  if (agent === 'claude' && auth && !['bearer', 'api-key'].includes(auth)) throw new Error('请选择有效的鉴权方式')
+  if ((agent === 'claude' || protocol === 'anthropic') && auth && !['bearer', 'api-key'].includes(auth)) throw new Error('请选择有效的鉴权方式')
   if (agent === 'codex' && effort && !efforts.includes(effort)) throw new Error('请选择有效的推理强度')
 }
 
@@ -121,9 +126,12 @@ export async function changeProvider(args, remove = false) {
   if (remove) rows.splice(index, 1)
   else {
     const field = key => typeof args[key] === 'string' ? args[key].trim() : ''
+    const requestedProtocol = field('protocol')
+    if (requestedProtocol && !allProtocols.includes(requestedProtocol)) throw new Error('请选择有效的接口协议')
     row = { agent: args.agent, id: args.id || 'local:' + randomUUID(),
-      name: field('name'), endpoint: field('endpoint'), model: field('model') }
-    if (row.agent === 'claude') {
+      name: field('name'), endpoint: field('endpoint'), model: field('model'),
+      protocol: requestedProtocol || (index >= 0 ? protocolOf(args.agent, rows[index]?.protocol) : defaultProtocol(args.agent)) }
+    if (row.agent === 'claude' || row.protocol === 'anthropic') {
       row.auth = field('auth') || 'bearer'
       for (const alias of Object.keys(claudeModels)) if (field(alias)) row[alias] = field(alias)
     } else if (field('effort')) row.effort = field('effort')
@@ -157,8 +165,8 @@ async function saveLocalRows(rows) {
 
 export async function exportProviderMetadata() {
   const rows = await localRows()
-  return { providers: rows.map(({ encrypted, ...rest }) => rest).map(({ agent, name, endpoint, model, auth, sonnet, haiku, opus, effort }) =>
-    ({ agent, name, endpoint, model, ...(auth ? { auth } : {}), ...(sonnet ? { sonnet } : {}), ...(haiku ? { haiku } : {}),
+  return { providers: rows.map(({ encrypted, ...rest }) => rest).map(({ agent, name, endpoint, model, auth, sonnet, haiku, opus, effort, protocol }) =>
+    ({ agent, name, endpoint, model, protocol: protocolOf(agent, protocol), ...(auth ? { auth } : {}), ...(sonnet ? { sonnet } : {}), ...(haiku ? { haiku } : {}),
       ...(opus ? { opus } : {}), ...(effort ? { effort } : {}) })) }
 }
 
@@ -171,8 +179,9 @@ export async function importProviderMetadata(args = {}) {
       if (!item || typeof item !== 'object') { skipped++; continue }
       const agent = String(item.agent || '')
       const row = { agent, id: 'local:' + randomUUID(), name: String(item.name || '').trim().slice(0, 64),
-        endpoint: String(item.endpoint || '').trim().slice(0, 500), model: String(item.model || '').trim().slice(0, 160) }
-      if (agent === 'claude') {
+        endpoint: String(item.endpoint || '').trim().slice(0, 500), model: String(item.model || '').trim().slice(0, 160),
+        protocol: protocolOf(agent, typeof item.protocol === 'string' ? item.protocol : '') }
+      if (agent === 'claude' || row.protocol === 'anthropic') {
         row.auth = item.auth === 'api-key' ? 'api-key' : 'bearer'
         for (const alias of ['sonnet', 'haiku', 'opus']) {
           const value = typeof item[alias] === 'string' ? item[alias].trim().slice(0, 160) : ''
@@ -209,7 +218,7 @@ async function prunePiProfiles(keepName) {
   }
 }
 
-async function preparePiProfile(id, model, endpoint, key) {
+async function preparePiProfile(id, model, endpoint, key, protocol = 'openai-chat') {
   const source = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent')
   const safeId = String(id).replace(/[^a-zA-Z0-9-]/g, '').slice(-60) || 'profile'
   const name = 'pi-' + safeId
@@ -224,8 +233,9 @@ async function preparePiProfile(id, model, endpoint, key) {
   }
   const providers = existing.providers && typeof existing.providers === 'object' && !Array.isArray(existing.providers)
     ? { ...existing.providers } : {}
+  const api = protocol === 'anthropic' ? 'anthropic-messages' : protocol === 'openai-responses' ? 'openai-responses' : 'openai-completions'
   providers['dsh-uat'] = {
-    name: 'dsh-Uat', baseUrl: endpoint, apiKey: key, api: 'openai-completions',
+    name: 'dsh-Uat', baseUrl: endpoint, apiKey: key, api,
     models: [{ id: model, name: model }],
   }
   await mkdir(target, { recursive: true, mode: 0o700 })
@@ -267,6 +277,7 @@ export async function localOptions(agent, id) {
   if (!row) throw new Error('所选本地配置已移除，请重选')
   if (row.needsKey || !row.encrypted) throw new Error('该服务商需要重新填写 API Key')
   validate(row)
+  const protocol = protocolOf(agent, row.protocol)
   const key = await decryptRowKey(row)
   let settings
   if (agent === 'claude') {
@@ -275,10 +286,11 @@ export async function localOptions(agent, id) {
     for (const [alias, variable] of Object.entries(claudeModels)) if (row[alias]) env[variable] = row[alias]
     settings = { env }
   } else if (agent === 'opencode') {
+    const npm = protocol === 'anthropic' ? '@ai-sdk/anthropic' : protocol === 'openai-responses' ? '@ai-sdk/openai' : '@ai-sdk/openai-compatible'
     const content = {
       provider: {
         'dsh-uat': {
-          npm: '@ai-sdk/openai-compatible',
+          npm,
           name: 'dsh-Uat',
           options: { baseURL: row.endpoint, apiKey: key },
           models: { [row.model]: { name: row.model } },
@@ -287,7 +299,7 @@ export async function localOptions(agent, id) {
     }
     return { env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(content) }, args: ['-m', 'dsh-uat/' + row.model] }
   } else if (agent === 'pi') {
-    const profileDir = await preparePiProfile(row.id, row.model, row.endpoint, key)
+    const profileDir = await preparePiProfile(row.id, row.model, row.endpoint, key, protocol)
     return { env: { PI_CODING_AGENT_DIR: profileDir }, args: ['--provider', 'dsh-uat', '--model', row.model] }
   } else if (agent === 'qwen') {
     return {
@@ -354,7 +366,8 @@ async function resolveCredential(args = {}) {
   if (!supported(agent)) throw new Error('不支持该智能体的服务商配置')
   let endpoint = typeof args.endpoint === 'string' ? args.endpoint.trim() : ''
   let key = typeof args.apiKey === 'string' ? args.apiKey.trim() : ''
-  let auth = agent === 'claude' && args.auth === 'api-key' ? 'api-key' : 'bearer'
+  let auth = (agent === 'claude' || args.protocol === 'anthropic') && args.auth === 'api-key' ? 'api-key' : 'bearer'
+  let protocol = protocolOf(agent, typeof args.protocol === 'string' ? args.protocol : '')
   if (typeof args.id === 'string' && args.id) {
     if (args.id.startsWith('local:')) {
       const row = (await localRows()).find(item => item.agent === agent && item.id === args.id)
@@ -364,7 +377,8 @@ async function resolveCredential(args = {}) {
           if (row.needsKey || !row.encrypted) throw new Error('该服务商需要重新填写 API Key')
           key = await decryptRowKey(row)
         }
-        if (agent === 'claude' && !args.auth && row.auth) auth = row.auth === 'api-key' ? 'api-key' : 'bearer'
+        if (!args.protocol) protocol = protocolOf(agent, row.protocol)
+        if ((agent === 'claude' || protocol === 'anthropic') && !args.auth && row.auth) auth = row.auth === 'api-key' ? 'api-key' : 'bearer'
       }
     } else if (/^[a-f0-9]{64}$/.test(args.id)) {
       try {
@@ -379,7 +393,7 @@ async function resolveCredential(args = {}) {
       }
     }
   }
-  return { agent, endpoint, key, auth }
+  return { agent, endpoint, key, auth, protocol }
 }
 
 export async function listModels(args = {}, request = fetch) {
@@ -391,13 +405,13 @@ export async function listModels(args = {}, request = fetch) {
   if (!validEndpoint(endpoint)) throw new Error('请先填写有效的接口地址')
   if (!key) throw new Error('请先填写 API Key，再获取模型列表')
   if (key.length > 8192 || /\s/.test(key)) throw new Error('请填写不含空格的密钥')
-  const cacheKey = agent + '|' + endpoint + '|' + auth + '|' + createHash('sha256').update(key).digest('hex')
+  const cacheKey = agent + '|' + credential.protocol + '|' + endpoint + '|' + auth + '|' + createHash('sha256').update(key).digest('hex')
   const cached = modelCache.get(cacheKey)
   if (cached && Date.now() - cached.at < modelCacheTtl) {
     return { models: [...cached.models], latencyMs: cached.latencyMs, cached: true }
   }
   const headers = { Accept: 'application/json' }
-  if (agent === 'claude') {
+  if (agent === 'claude' || credential.protocol === 'anthropic') {
     headers['anthropic-version'] = '2023-06-01'
     if (auth === 'api-key') headers['x-api-key'] = key
     else headers['Authorization'] = 'Bearer ' + key
