@@ -44,8 +44,7 @@
 ## 演示视频
 
 <div align="center">
-  <a href="media/dsh-Uat-Custom.mp4"><img src="media/dsh-Uat-Custom.gif" alt="dsh-Uat 介绍视频" width="100%"></a>
-  <p><a href="media/dsh-Uat-Custom.mp4">▶ 打开完整介绍视频（MP4）</a></p>
+  <img src="media/dsh-Uat-Custom.webp" alt="dsh-Uat 介绍视频" width="100%">
 </div>
 
 ## 功能特性
