@@ -3,6 +3,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { connect } from './connection.js'
 import { normalizeTheme, resolveTheme, isLightColor, oscColor } from './terminal-theme.js'
+import { tr, localizeMessage } from './i18n.js'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
@@ -25,7 +26,7 @@ function imageFiles(transfer) {
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onerror = () => reject(new Error('无法读取剪贴板中的图片'))
+    reader.onerror = () => reject(new Error(tr('无法读取剪贴板中的图片', 'Unable to read the image from the clipboard')))
     reader.onload = () => resolve(String(reader.result || ''))
     reader.readAsDataURL(file)
   })
@@ -98,30 +99,30 @@ export function createTerminal(tab, options = {}, update = () => {}) {
   async function pasteImages(files) {
     if (!files.length) return
     if (typeof saveImage !== 'function') {
-      notice?.('当前宿主尚不支持粘贴图片，请刷新或重启 DSH 后重试', true)
+      notice?.(tr('当前宿主尚不支持粘贴图片，请刷新或重启 DSH 后重试', 'This host does not support image pasting yet; refresh or restart DSH'), true)
       return
     }
     for (const file of files) {
       if (file.size > MAX_IMAGE_BYTES) {
-        notice?.('图片超过 20 MB，无法粘贴', true)
+        notice?.(tr('图片超过 20 MB，无法粘贴', 'Image exceeds 20 MB and cannot be pasted'), true)
         continue
       }
-      notice?.('正在粘贴图片…')
+      notice?.(tr('正在粘贴图片…', 'Pasting image…'))
       try {
         const data = await fileToDataUrl(file)
         const saved = await saveImage({ data, name: file.name || '' })
         if (disposed) return
-        if (!saved?.path) throw new Error('宿主未返回图片路径')
+        if (!saved?.path) throw new Error(tr('宿主未返回图片路径', 'Host did not return an image path'))
         if (!connection) resize()
-        if (!connection) throw new Error('终端尚未就绪，请稍后再试')
+        if (!connection) throw new Error(tr('终端尚未就绪，请稍后再试', 'Terminal is not ready yet, please try again'))
         term.focus()
         connection.input(quotePath(saved.path) + ' ')
-        notice?.('已粘贴图片：' + saved.path)
+        notice?.(tr('已粘贴图片：', 'Image pasted: ') + saved.path)
       } catch (error) {
         if (disposed) return
         const message = /unknown method/i.test(error?.message || '')
-          ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(error?.message || error)
-        notice?.('图片粘贴失败：' + message, true)
+          ? tr('宿主尚未更新，请刷新或重启 DSH 后重试', 'Host is outdated; refresh or restart DSH and retry') : localizeMessage(String(error?.message || error))
+        notice?.(tr('图片粘贴失败：', 'Image paste failed: ') + message, true)
       }
     }
   }

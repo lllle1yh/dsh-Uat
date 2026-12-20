@@ -1,3 +1,4 @@
+import { tr } from './i18n.js'
 /**
  * Terminal color themes. Presets mirror common Windows Terminal / cmd schemes
  * and can be customized per user. Stored in localStorage as JSON.
@@ -13,6 +14,11 @@ export const ANSI_LABELS = {
   black: '黑', red: '红', green: '绿', yellow: '黄', blue: '蓝', magenta: '品红', cyan: '青', white: '白',
   brightBlack: '亮黑', brightRed: '亮红', brightGreen: '亮绿', brightYellow: '亮黄',
   brightBlue: '亮蓝', brightMagenta: '亮品红', brightCyan: '亮青', brightWhite: '亮白',
+}
+export const ANSI_LABELS_EN = {
+  black: 'Black', red: 'Red', green: 'Green', yellow: 'Yellow', blue: 'Blue', magenta: 'Magenta', cyan: 'Cyan', white: 'White',
+  brightBlack: 'Bright black', brightRed: 'Bright red', brightGreen: 'Bright green', brightYellow: 'Bright yellow',
+  brightBlue: 'Bright blue', brightMagenta: 'Bright magenta', brightCyan: 'Bright cyan', brightWhite: 'Bright white',
 }
 
 const campbell = {
@@ -98,8 +104,10 @@ export function normalizeTheme(value) {
 
 export function themeLabel(value) {
   const pref = normalizeTheme(value)
-  if (pref.preset === 'custom') return '自定义'
-  return themePresets.find(item => item.id === pref.preset)?.label || '跟随 DSH 明暗'
+  if (pref.preset === 'custom') return tr('自定义', 'Custom')
+  const item = themePresets.find(item => item.id === pref.preset)
+  if (!item || item.id === 'auto') return tr('跟随 DSH 明暗', 'Follow DSH theme')
+  return item.label
 }
 
 /** Build a custom preference starting from the current preset. */

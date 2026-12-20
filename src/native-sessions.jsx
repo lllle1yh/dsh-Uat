@@ -139,7 +139,7 @@ function ProjectSessions({ workspace, id, project, items, tabs, state }) {
     try {
       const chosen = items.filter(item => picked.has(sessionIdentity(item).key))
       const result = await workspace.deleteSessions(chosen)
-      if (result.errors?.length) setNotice(result.errors.join('；'))
+      if (result.errors?.length) setNotice(result.errors.join(t('；', '; ')))
       else { setNotice(t('已删除 ' + result.deleted + ' 条会话', 'Deleted ' + result.deleted + ' session(s)')); exitSelect() }
     } finally { setBusyAction(false); setConfirmDelete(false) }
   }

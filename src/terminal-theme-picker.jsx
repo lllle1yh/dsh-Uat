@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Palette } from 'lucide-react'
-import { ANSI_KEYS, ANSI_LABELS, customThemeFrom, normalizeTheme, themeLabel, themePresets } from './terminal-theme.js'
+import { ANSI_KEYS, ANSI_LABELS, ANSI_LABELS_EN, customThemeFrom, normalizeTheme, themeLabel, themePresets } from './terminal-theme.js'
+import { currentLanguage, tr } from './i18n.js'
 
 const baseKeys = [
-  ['background', '背景'],
-  ['foreground', '文字'],
-  ['cursor', '光标'],
-  ['selectionBackground', '选区'],
+  ['background', '背景', 'Background'],
+  ['foreground', '文字', 'Text'],
+  ['cursor', '光标', 'Cursor'],
+  ['selectionBackground', '选区', 'Selection'],
 ]
 
 function Swatch({ background, color }) {
@@ -17,6 +18,9 @@ export function TerminalThemePicker({ workspace, preference }) {
   const [open, setOpen] = useState(false)
   const root = useRef(null)
   const pref = normalizeTheme(preference)
+  const en = (workspace.snapshot?.().language || currentLanguage()) === 'en'
+  const t = (zh, text) => en ? text : zh
+  const ansiLabels = en ? ANSI_LABELS_EN : ANSI_LABELS
   const custom = pref.preset === 'custom' ? pref.custom : null
   useEffect(() => {
     if (!open) return
@@ -44,10 +48,10 @@ export function TerminalThemePicker({ workspace, preference }) {
   }
   return <span className="ah-theme-picker" ref={root}>
     <button type="button" className="ah-font ah-theme-trigger" aria-haspopup="dialog" aria-expanded={open}
-      title="终端配色主题" aria-label={'终端配色主题：' + themeLabel(pref)} onClick={() => setOpen(!open)}>
+      title={t('终端配色主题', 'Terminal color theme')} aria-label={t('终端配色主题：', 'Terminal color theme: ') + themeLabel(pref)} onClick={() => setOpen(!open)}>
       <Palette size={13}/><span className="ah-cut">{themeLabel(pref)}</span><ChevronDown size={11}/>
     </button>
-    {open && <div className="ah-theme-menu" role="dialog" aria-label="终端配色主题">
+    {open && <div className="ah-theme-menu" role="dialog" aria-label={t('终端配色主题', 'Terminal color theme')}>
       <div className="ah-theme-presets">
         {themePresets.map(preset => {
           const colors = preset.colors
@@ -55,26 +59,26 @@ export function TerminalThemePicker({ workspace, preference }) {
             {colors
               ? <Swatch background={colors.background} color={colors.foreground}/>
               : <span className="ah-theme-swatch ah-theme-auto" aria-hidden="true">Aa</span>}
-            <span className="ah-cut">{preset.label}</span>
+            <span className="ah-cut">{preset.id === 'auto' ? t('跟随 DSH 明暗', 'Follow DSH theme') : preset.label}</span>
           </button>
         })}
         <button type="button" aria-pressed={pref.preset === 'custom'} onClick={() => choose('custom')}>
           <Swatch background={custom?.background || '#0c0c0c'} color={custom?.foreground || '#cccccc'}/>
-          <span className="ah-cut">自定义…</span>
+          <span className="ah-cut">{t('自定义…', 'Custom…')}</span>
         </button>
       </div>
       {custom && <div className="ah-theme-custom">
         <div className="ah-theme-colors">
-          {baseKeys.map(([key, label]) => <label key={key}>{label}
-            <input type="color" value={custom[key]} aria-label={'自定义' + label + '颜色'} onChange={event => update(key, event.target.value)}/>
+          {baseKeys.map(([key, zh, enLabel]) => <label key={key}>{t(zh, enLabel)}
+            <input type="color" value={custom[key]} aria-label={t('自定义' + zh + '颜色', 'Custom ' + enLabel.toLowerCase() + ' color')} onChange={event => update(key, event.target.value)}/>
           </label>)}
         </div>
         <details>
-          <summary>ANSI 16 色</summary>
+          <summary>{t('ANSI 16 色', 'ANSI 16 colors')}</summary>
           <div className="ah-theme-ansi">
-            {ANSI_KEYS.map(key => <label key={key} title={ANSI_LABELS[key]}>
-              <input type="color" value={custom[key]} aria-label={ANSI_LABELS[key]} onChange={event => update(key, event.target.value)}/>
-              <span>{ANSI_LABELS[key]}</span>
+            {ANSI_KEYS.map(key => <label key={key} title={ansiLabels[key]}>
+              <input type="color" value={custom[key]} aria-label={ansiLabels[key]} onChange={event => update(key, event.target.value)}/>
+              <span>{ansiLabels[key]}</span>
             </label>)}
           </div>
         </details>

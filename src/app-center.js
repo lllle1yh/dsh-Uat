@@ -1,5 +1,6 @@
+import { tr, localizeMessage } from './i18n.js'
 const checkInterval = 6 * 60 * 60 * 1000
-const message = error => /unknown method/i.test(error.message) ? '应用中心尚未加载，请刷新或重启 DSH。' : error.message
+const message = error => /unknown method/i.test(error.message) ? tr('应用中心尚未加载，请刷新或重启 DSH。', 'App Center is not loaded yet; refresh or restart DSH.') : localizeMessage(error.message)
 
 export function createAppCenter({ request, read, save, onChanged }) {
   const listeners = new Set()
@@ -23,7 +24,7 @@ export function createAppCenter({ request, read, save, onChanged }) {
     try {
       if (!state.ready) {
         const capabilities = await request('agents')
-        if (capabilities.softwareApi !== 1) throw Error('应用中心尚未加载，请刷新或重启 DSH。')
+        if (capabilities.softwareApi !== 1) throw Error(tr('应用中心尚未加载，请刷新或重启 DSH。', 'App Center is not loaded yet; refresh or restart DSH.'))
         if (disposed) return
         patch({ ready: true })
         await poll(jobGeneration)

@@ -16,6 +16,7 @@ import sessionStyles from './session-menu.css'
 import { sessionTrigger } from './session-menu.jsx'
 import { TerminalThemePicker } from './terminal-theme-picker.jsx'
 import { MigrateDialog } from './migrate-dialog.jsx'
+import { currentLanguage, tr } from './i18n.js'
 import settingsStyles from './settings-dialog.css'
 
 const PANEL_ID = 'dsh-uat'
@@ -56,7 +57,7 @@ function selectNativeView(button, fallbackIndex) {
 }
 function focusAgentView() {
   const buttons = nativeViewButtons()
-  const index = buttons.findIndex(tab => (tab.textContent || '').replace(/\s+/g, '') === '智能体')
+  const index = buttons.findIndex(tab => ['智能体', 'Agents'].includes((tab.textContent || '').replace(/\s+/g, '')))
   if (index < 0) return false
   return selectNativeView(buttons[index], index)
 }
@@ -341,7 +342,7 @@ function NativeViewUpdateMarker({ workspace }) {
     const mark = () => {
       for (const button of document.querySelectorAll('[data-conversation-tabs] button')) {
         const label = (button.textContent || '').replace(/\s+/g, '')
-        if (label === '智能体' && update) button.setAttribute('data-ah-update', 'true')
+        if ((label === '智能体' || label === 'Agents') && update) button.setAttribute('data-ah-update', 'true')
         else button.removeAttribute('data-ah-update')
       }
     }
@@ -495,7 +496,7 @@ function Panel({ workspace, manager = false }) {
   return <div ref={rootRef} className="ah-root" data-dsh-uat-view="">
     <div className="ah-body">
       {active ? <Console workspace={workspace} tab={active} drawer={drawer} onToggleDrawer={() => setDrawer(!drawer)}/> : null}
-      {active && drawer && <button className="ah-veil" aria-label="收起导航" onClick={() => setDrawer(false)}/>}
+      {active && drawer && <button className="ah-veil" aria-label={tr('收起导航', 'Close navigation')} onClick={() => setDrawer(false)}/>}
       {listVisible && <div className={active ? 'ah-aside' : 'ah-home'}>
         <Launcher workspace={workspace} state={state} open={open} drawer={Boolean(active)}/>
       </div>}
@@ -512,7 +513,7 @@ function SessionAction({ workspace, sessionId, useWorkspaces, useWorkspaceAccess
 
 function ProjectAction({ workspace, agent, sessionId, project, useWorkspaceAccess }) {
   if (!useWorkspaceAccess(project.workspaceId, 'session/create')) return null
-  const label = '在此项目打开 ' + labels[agent]
+  const label = tr('在此项目打开 ', 'Open in this project: ') + labels[agent]
   return <button type="button" className="ah-session-action" title={label} aria-label={label}
     onClick={event => {
       event.stopPropagation()
@@ -547,7 +548,7 @@ export default {
         ]),
         [{ name: 'sidebar.workspaces.session.row.action', id: PANEL_ID, order: 90 },
           props => <SessionAction workspace={workspace} {...props}/>],
-        [{ name: 'conversation.view', id: PANEL_ID, order: 20, label: () => '智能体' },
+        [{ name: 'conversation.view', id: PANEL_ID, order: 20, label: () => currentLanguage() === 'en' ? 'Agents' : '智能体' },
           props => <AgentView workspace={workspace} {...props}/>],
         [{ name: 'main', key: PANEL_ID }, () => <LegacyMainRedirect selectPanel={selectConversation}/>],
       ]

@@ -51,11 +51,11 @@ function Popup({ workspace, state, menu }) {
   const deletableAgents = ['claude', 'codex', 'opencode', 'pi', 'kimi', 'zcode', 'qwen', 'copilot', 'amp']
   const canDelete = !tab && !!id && deletableAgents.includes(item.agent)
   const runningTab = state.tabs.some(tab => tab.agent === 'claude' && tab.resumeId === id && !['suspended', 'exited', 'error'].includes(tab.status))
+  const noId = t('尚未取得原生会话 ID', 'Native session ID not captured yet')
   const migrateBlocked = tab ? t('终端标签不支持迁移', 'Move from the session history menu instead') : item.agent !== 'claude' ? t('目前仅支持迁移 Claude Code 会话', 'Only Claude Code sessions can be moved for now') : !id || !item.path ? noId : runningTab ? t('请先关闭正在运行该会话的终端标签', 'Close the running terminal tab for this session first') : ''
   const canMigrate = !migrateBlocked
   const forkable = !!id && state.agents[item.agent] === true &&
     (state.sessionFork === true || state.sessionFork?.[item.agent])
-  const noId = t('尚未取得原生会话 ID', 'Native session ID not captured yet')
   const close = (focus = true) => {
     workspace.setSessionMenu(null)
     if (focus && anchor.isConnected) anchor.focus({ preventScroll: true })
@@ -90,7 +90,7 @@ function Popup({ workspace, state, menu }) {
     if (code === 'delete-confirm') {
       try {
         const result = await workspace.deleteSessions([item])
-        if (result.errors?.length) { setError(result.errors.join('；')); setView('main') }
+        if (result.errors?.length) { setError(result.errors.join(t('；', '; '))); setView('main') }
         else close(false)
       } catch (error) { setError(error.message); setView('main') }
       return

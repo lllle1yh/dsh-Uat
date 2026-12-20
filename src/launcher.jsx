@@ -12,6 +12,7 @@ const fallbackAgents = [
 import { sessionTrigger } from './session-menu.jsx'
 import { TrashDialog } from './trash-dialog.jsx'
 import { SettingsDialog } from './settings-dialog.jsx'
+import { localizeMessage } from './i18n.js'
 
 export function Tool({ icon: Icon, label, className = '', ...props }) {
   return <button type="button" className={'ah-tool ' + className} title={label} aria-label={label} {...props}><Icon size={16}/></button>
@@ -205,7 +206,7 @@ export function Launcher({ workspace, state, open, drawer }) {
       } catch (error) {
         if (seq !== searchSeq.current) return
         setContentSearch({ query: text, loading: false, items: [], total: 0, truncated: false,
-          error: /unknown method/i.test(error?.message || '') ? '宿主尚未更新，请刷新或重启 DSH 后重试' : String(error?.message || error) })
+          error: /unknown method/i.test(error?.message || '') ? t('宿主尚未更新，请刷新或重启 DSH 后重试', 'Host is outdated; refresh or restart DSH and retry') : localizeMessage(String(error?.message || error), lang) })
       }
     }, 320)
     return () => clearTimeout(timer)
@@ -232,7 +233,7 @@ export function Launcher({ workspace, state, open, drawer }) {
     try {
       const items = history.filter(item => picked.has(item.agent + ':' + item.id))
       const result = await workspace.deleteSessions(items)
-      if (result.errors?.length) setNotice(result.errors.join('；'))
+      if (result.errors?.length) setNotice(result.errors.join(t('；', '; ')))
       else { setNotice(t('已删除 ' + result.deleted + ' 条会话', 'Deleted ' + result.deleted + ' session(s)')); exitSelect() }
     } finally { setBatchBusy(false); setConfirmDelete(false) }
   }
@@ -357,7 +358,7 @@ export function Launcher({ workspace, state, open, drawer }) {
         </div>
       })}
     </div>
-    {state.profileError && <div className="ah-profile-error" role="alert">{state.profileError}</div>}
+    {state.profileError && <div className="ah-profile-error" role="alert">{localizeMessage(state.profileError)}</div>}
     {previousTabs.length > 0 && <div className="ah-previous">
       <div className="ah-section"><History size={15}/>{t('上次打开', 'Recently opened')}<span className="ah-space"/>
       <Tool label={t('清除上次打开列表', 'Clear recently opened')} icon={X} onClick={() => workspace.forget(provider)}/></div>
@@ -398,7 +399,7 @@ export function Launcher({ workspace, state, open, drawer }) {
         <Tool label={t('仅已命名会话', 'Named sessions only')} icon={Star} aria-pressed={named} onClick={() => workspace.filter({ named: !named })}/>
       </div>
     </div>
-    {errors.map((error, i) => <div className="ah-error" key={i} role="alert">{error}</div>)}
+    {errors.map((error, i) => <div className="ah-error" key={i} role="alert">{localizeMessage(error)}</div>)}
     {query.trim() && <section className="ah-search-results" aria-label={t('对话内容匹配', 'Message matches')}>
       <div className="ah-search-head"><Search size={14}/><strong>{t('对话内容匹配', 'Message matches')}</strong>
         <span>{contentSearch.loading ? t('搜索中…', 'Searching…') : contentSearch.error ? '' : contentSearch.total > 0 ? contentSearch.total + t(' 条', ' matches') + (contentSearch.truncated ? t('（显示前 ' + contentSearch.items.length + ' 条）', ' (showing first ' + contentSearch.items.length + ')') : '') : t('无匹配', 'No matches')}</span>

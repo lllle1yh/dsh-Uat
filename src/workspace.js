@@ -5,6 +5,7 @@ import { createAppCenter } from './app-center.js'
 import { projectHistory, readFlags, sessionIdentity, updateFlags } from './session-state.js'
 import { labels, updateLabels } from './agent-labels.js'
 import { normalizeTheme } from './terminal-theme.js'
+import { currentLanguage, localizeMessage, tr } from './i18n.js'
 
 const profileAgents = ['claude', 'codex', 'opencode', 'pi', 'qwen']
 const historyTtl = 15_000
@@ -296,7 +297,7 @@ export function createWorkspace(ctx, options = {}) {
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
       const tab = state.tabs.find(item => item.id === id)
       if (!tab) return
-      const notice = new Notification((labels[tab.agent] || tab.agent) + ' · ' + tab.title, { body: body || '后台任务已结束', silent: false })
+      const notice = new Notification((labels[tab.agent] || tab.agent) + ' · ' + tab.title, { body: localizeMessage(body || tr('后台任务已结束', 'Background task finished')), silent: false })
       notice.onclick = () => { try { window.focus() } catch { /* ignore */ } activateTab(id) }
     } catch { /* notification unavailable */ }
   }
@@ -304,7 +305,7 @@ export function createWorkspace(ctx, options = {}) {
     if (!id || state.active === id) return
     if (!state.tabs.some(tab => tab.id === id && !tab.attention)) return
     patch({ tabs: state.tabs.map(tab => tab.id === id ? { ...tab, attention: true } : tab) })
-    notifyTab(id, reason || '后台终端有新提醒')
+    notifyTab(id, reason || tr('后台终端有新提醒', 'Background terminal needs attention'))
   }
   function markRead(item, tab) {
     const { key } = sessionIdentity(item, tab)
@@ -415,7 +416,7 @@ export function createWorkspace(ctx, options = {}) {
       const previous = state.tabs.find(t => t.id === id)
       const backgroundEnd = (status === 'exited' || status === 'error') && state.active !== id
       patch({ tabs: state.tabs.map(t => t.id === id ? { ...t, status, message, ...(backgroundEnd ? { attention: true } : {}) } : t) })
-      if (backgroundEnd && previous?.status !== status) notifyTab(id, message || '后台终端已结束')
+      if (backgroundEnd && previous?.status !== status) notifyTab(id, message || tr('后台终端已结束', 'Background terminal finished'))
     })
     terminals.set(id, terminal)
     if (replaceId) {
@@ -460,15 +461,15 @@ export function createWorkspace(ctx, options = {}) {
         if (request !== providerRequest) return
         caps = await api('agents')
       }
-      if (caps.providerApi !== 1) throw new Error('服务商模块尚未更新。请刷新配置，或重启 DSH 后再试。')
+      if (caps.providerApi !== 1) throw new Error(tr('服务商模块尚未更新。请刷新配置，或重启 DSH 后再试。', 'Provider module is outdated. Refresh profiles or restart DSH and retry.'))
       const { profiles, canOpen, canSave, hasSwitchProfiles, notes } = await api('providers')
       if (request !== providerRequest) return
       patch({ profiles, canOpen, canSave, hasSwitchProfiles, providerReady: true,
-        profileError: (notes || []).join(' '), loadingProfiles: false })
+        profileError: (notes || []).map(note => localizeMessage(note)).join(' '), loadingProfiles: false })
     } catch (error) {
       if (request !== providerRequest) return
       patch({ profiles: [], canSave: false, canOpen: false, providerReady: false, loadingProfiles: false,
-        profileError: /unknown method/i.test(error.message) ? '服务商模块正在更新，请刷新配置。' : error.message })
+        profileError: /unknown method/i.test(error.message) ? tr('服务商模块正在更新，请刷新配置。', 'Provider module is updating; refresh profiles.') : localizeMessage(error.message) })
     }
   }
   async function refresh(force = false) {
@@ -501,7 +502,7 @@ export function createWorkspace(ctx, options = {}) {
       } catch (err) {
         const cached = originals.filter(item => item.agent === agent)
         history.push(...cached)
-        errors.push((labels[agent] || agent) + '：' + err.message + (cached.length ? '（显示上次结果）' : ''))
+        errors.push((labels[agent] || agent) + tr('：', ': ') + err.message + (cached.length ? tr('（显示上次结果）', ' (showing cached results)') : ''))
       }
     }))
     if (generation !== load) return
@@ -571,7 +572,7 @@ export function createWorkspace(ctx, options = {}) {
       saveOpenTabs(state.tabs, null)
     } else if (active) {
       select(active)
-      tabNotice(active, '已恢复上次会话（DSH 重启前的进程已停止）', false, true)
+      tabNotice(active, tr('已恢复上次会话（DSH 重启前的进程已停止）', 'Restored previous session (the process before DSH restart has stopped)'), false, true)
     }
     save('open-tabs-restore-v1', JSON.stringify({
       at: Date.now(), saved: saved.tabs.length, restored: active ? 1 : 0,
@@ -596,10 +597,13 @@ export function createWorkspace(ctx, options = {}) {
   async function checkPluginUpdate(force = false) {
     try {
       const info = await api('pluginUpdate', { force })
-      if (!disposed && info) patch({ pluginUpdateInfo: info })
+      if (!disposed && info) {
+        if (info.error) info.error = localizeMessage(info.error)
+        patch({ pluginUpdateInfo: info })
+      }
       return info
     } catch (error) {
-      if (!disposed) patch({ pluginUpdateInfo: { ...(state.pluginUpdateInfo || {}), error: /unknown method/i.test(error?.message || '') ? '宿主尚未更新，请重启 DSH 后重试' : String(error?.message || error), updateAvailable: false } })
+      if (!disposed) patch({ pluginUpdateInfo: { ...(state.pluginUpdateInfo || {}), error: /unknown method/i.test(error?.message || '') ? tr('宿主尚未更新，请重启 DSH 后重试', 'Host is outdated; restart DSH and retry') : localizeMessage(String(error?.message || error)), updateAvailable: false } })
       return null
     }
   }
@@ -619,7 +623,7 @@ export function createWorkspace(ctx, options = {}) {
     setMigrateDialog(migrateDialog) { patch({ migrateDialog }) },
     forkSession(item, id) {
       if (!id || !(state.sessionFork === true || state.sessionFork[item.agent]) || state.agents[item.agent] !== true) return
-      open({ agent: item.agent, cwd: item.cwd, title: item.title + ' · 分叉', forkSource: id })
+      open({ agent: item.agent, cwd: item.cwd, title: item.title + tr(' · 分叉', ' · Fork'), forkSource: id })
     },
     manageProviders(agent) {
       patch({ providerDialog: agent })
@@ -633,17 +637,18 @@ export function createWorkspace(ctx, options = {}) {
       let detail
       try { detail = await api('exportSession', { agent: item.agent, path: item.path || item.id }) }
       catch (error) { if (!/unknown method/i.test(error?.message || '')) throw error; detail = await api('session', { agent: item.agent, path: item.path || item.id }) }
-      const title = item.title || detail.title || '会话'
+      const title = item.title || detail.title || tr('会话', 'Session')
+      const en = currentLanguage() === 'en'
       const lines = [
         '# ' + title, '',
-        '- 智能体：' + (labels[item.agent] || item.agent),
-        '- 会话 ID：' + (item.id || ''),
-        '- 项目：' + (item.cwd || ''),
-        '- 更新时间：' + (item.updatedAt ? new Date(item.updatedAt).toLocaleString('zh-CN') : ''),
+        '- ' + tr('智能体：', 'Agent: ') + (labels[item.agent] || item.agent),
+        '- ' + tr('会话 ID：', 'Session ID: ') + (item.id || ''),
+        '- ' + tr('项目：', 'Project: ') + (item.cwd || ''),
+        '- ' + tr('更新时间：', 'Updated: ') + (item.updatedAt ? new Date(item.updatedAt).toLocaleString(en ? 'en-US' : 'zh-CN') : ''),
         '', '---', '',
       ]
       for (const message of detail.messages || []) {
-        lines.push(message.role === 'user' ? '## 用户' : '## 助手', '', message.text || '', '')
+        lines.push(message.role === 'user' ? tr('## 用户', '## User') : tr('## 助手', '## Assistant'), '', message.text || '', '')
       }
       const content = lines.join('\n')
       const safeTitle = title.replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80) || 'session'
@@ -666,7 +671,7 @@ export function createWorkspace(ctx, options = {}) {
       try {
         result = await api('migrateSession', { agent: item.agent, path: item.path || '', id: item.id || '', cwd: item.cwd || '', targetCwd })
       } catch (error) {
-        if (/unknown method/i.test(error?.message || '')) throw new Error('宿主尚未更新：请完全退出 DSH（包括托盘进程）后重新打开再试')
+        if (/unknown method/i.test(error?.message || '')) throw new Error(tr('宿主尚未更新：请完全退出 DSH（包括托盘进程）后重新打开再试', 'Host is outdated: fully quit DSH (including the tray process) and try again'))
         throw error
       }
       freshUntil = 0
@@ -677,7 +682,7 @@ export function createWorkspace(ctx, options = {}) {
     async trashRestore(name) { const result = await api('trashRestore', { name }); freshUntil = 0; await refresh(true); return result },
     async trashEmpty() { const result = await api('trashEmpty'); freshUntil = 0; await refresh(true); return result },
     async updateProvider(args, remove = false) {
-      if (!state.canSave) throw new Error('本地配置暂不可用，请刷新后再试')
+      if (!state.canSave) throw new Error(tr('本地配置暂不可用，请刷新后再试', 'Local profiles are unavailable; refresh and retry'))
       const item = await api(remove ? 'deleteProvider' : 'saveProvider', args)
       providerRequest++
       const choices = { ...state.choices }
@@ -765,12 +770,12 @@ export function createWorkspace(ctx, options = {}) {
       const errors = []
       const deleted = []
       for (const item of items || []) {
-        if (!item?.path && !item?.id) { errors.push((item?.title || item?.id || '会话') + '：缺少本地会话信息'); continue }
+        if (!item?.path && !item?.id) { errors.push((item?.title || item?.id || tr('会话', 'Session')) + tr('：缺少本地会话信息', ': missing local session information')); continue }
         try {
           await api('deleteSession', { agent: item.agent, path: item.path || '', id: item.id || '', cwd: item.cwd || '', title: item.title || '' })
           deleted.push(item)
         } catch (error) {
-          errors.push((item.title || item.id || '会话') + '：' + error.message)
+          errors.push((item.title || item.id || tr('会话', 'Session')) + tr('：', ': ') + error.message)
         }
       }
       if (deleted.length) {
@@ -827,7 +832,7 @@ export function createWorkspace(ctx, options = {}) {
       if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(agent || '')) return
       const entry = state.launchConfigs[agent] || { activeId: '', presets: [] }
       const id = input?.id || 'preset:' + crypto.randomUUID()
-      const preset = { id, name: String(input?.name || '').trim().slice(0, 60) || '未命名预设',
+      const preset = { id, name: String(input?.name || '').trim().slice(0, 60) || tr('未命名预设', 'Untitled preset'),
         args: String(input?.args || '').trim().slice(0, 2000), env: String(input?.env || '').trim().slice(0, 4000), dangerous: input?.dangerous === true }
       const presets = entry.presets.some(p => p.id === id) ? entry.presets.map(p => p.id === id ? preset : p) : [...entry.presets, preset]
       const launchConfigs = { ...state.launchConfigs, [agent]: { activeId: input?.active ? id : entry.activeId, presets } }
@@ -902,7 +907,7 @@ export function createWorkspace(ctx, options = {}) {
       return { ...host, preferences }
     },
     async importConfig(raw) {
-      if (!raw || typeof raw !== 'object' || raw.plugin !== 'dsh-uat') throw new Error('配置文件不是 dsh-Uat 的导出格式')
+      if (!raw || typeof raw !== 'object' || raw.plugin !== 'dsh-uat') throw new Error(tr('配置文件不是 dsh-Uat 的导出格式', 'This file is not a dsh-Uat config export'))
       const allowed = {
         'settings-v1': value => value && typeof value === 'object',
         'language-v1': value => value === 'zh' || value === 'en',

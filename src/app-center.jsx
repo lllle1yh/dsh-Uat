@@ -2,9 +2,11 @@ import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { ArrowUpCircle, Check, ChevronDown, Download, ExternalLink, FolderOpen, PanelsTopLeft, RefreshCw, Settings2, X } from 'lucide-react'
 import { AgentCatalog } from './agent-catalog.jsx'
 import { Brand } from './brand.jsx'
+import { localizeMessage } from './i18n.js'
 
 const hasUpdate = item => item.installed && item.updateAvailable
 const labels = { running: '进行中', success: '已完成', cancelled: '已取消', error: '执行失败' }
+const labelsEn = { running: 'Running', success: 'Done', cancelled: 'Cancelled', error: 'Failed' }
 
 function Mark({ item }) {
   return <Brand size={32} agent={item.id}/>
@@ -67,17 +69,17 @@ function SoftwareRow({ item, workspace, busy, expanded, toggle, customActions, l
         <span className="ah-folder-edit">
           <input value={location} aria-label={name + t(' 安装目录', ' install folder')} placeholder={t('使用默认目录', 'Use default folder')} disabled={busy}
             onChange={e => { setError(''); setLocation(e.target.value) }}/>
-          {location && <button type="button" title="恢复默认目录" aria-label="恢复默认目录" disabled={busy} onClick={() => setLocation('')}><X size={14}/></button>}
-          <button type="button" title="选择文件夹" aria-label="选择安装文件夹" disabled={busy} onClick={choose}><FolderOpen size={15}/></button>
+          {location && <button type="button" title={t('恢复默认目录', 'Reset to default folder')} aria-label={t('恢复默认目录', 'Reset to default folder')} disabled={busy} onClick={() => setLocation('')}><X size={14}/></button>}
+          <button type="button" title={t('选择文件夹', 'Choose folder')} aria-label={t('选择安装文件夹', 'Choose install folder')} disabled={busy} onClick={choose}><FolderOpen size={15}/></button>
         </span>
       </label>}
-      {reason && <div>{reason}</div>}
+      {reason && <div>{localizeMessage(reason)}</div>}
       {error && <div role="alert">{error}</div>}
       {item.officialUrl && <a href={item.officialUrl} target="_blank" rel="noreferrer">{t('官方页面', 'Official page')} <ExternalLink size={12}/></a>}
     </div>}
     {!expanded && !cli && canChoose && <button type="button" className="ah-app-location" onClick={toggle}>
       <FolderOpen size={13}/><span className="ah-cut">{location || t('自定义安装目录', 'Custom install folder')}</span></button>}
-    {!expanded && reason && (!installed || update || /失败|未找到/.test(reason)) && <div className="ah-app-note">{reason}</div>}
+    {!expanded && reason && (!installed || update || /失败|未找到|failed|not found/i.test(reason)) && <div className="ah-app-note">{localizeMessage(reason)}</div>}
   </div>
 }
 
@@ -116,7 +118,7 @@ function CenterDialog({ workspace, state }) {
     {error && <div className="ah-app-feedback" role="alert">{error}</div>}
     {job && (job.status !== 'success' || listed.some(item => item.id === job.id)) && <div className="ah-app-feedback" data-result={job.status} role={job.status === 'error' ? 'alert' : 'status'}>
       {job.status === 'success' && <Check size={15}/>}
-      <span>{items.find(item => item.id === job.id)?.name} · {job.message || statusLabel(job.status)}</span>
+      <span>{items.find(item => item.id === job.id)?.name} · {localizeMessage(job.message) || statusLabel(job.status)}</span>
       {running && <button type="button" disabled={pending} onClick={() => apps.invoke('cancel')}>{t('取消', 'Cancel')}</button>}
       {running && <button type="button" onClick={() => apps.hide()}>{t('后台运行', 'Run in background')}</button>}
       {running && <small className="ah-bg-hint">{t('关闭窗口后会在后台继续，完成后会通知', 'Continues in the background if you close this dialog; you will be notified when done')}</small>}
@@ -167,10 +169,10 @@ export function AppBackgroundTasks({ workspace }) {
     previous.current = job?.status || null
     if (prior === 'running' && job && job.status !== 'running' && !state.visible) {
       const text = job.status === 'success'
-        ? (name + ' · ' + (job.message || t('已完成', 'done')))
+        ? (name + ' · ' + localizeMessage(job.message || t('已完成', 'done')))
         : job.status === 'cancelled'
           ? (name + ' · ' + t('已取消', 'cancelled'))
-          : (name + ' · ' + (job.message || t('执行失败', 'failed')))
+          : (name + ' · ' + localizeMessage(job.message || t('执行失败', 'failed')))
       setToast({ text, error: job.status === 'error' })
       clearTimeout(toastTimer.current)
       toastTimer.current = setTimeout(() => setToast(null), 6000)
@@ -187,7 +189,7 @@ export function AppBackgroundTasks({ workspace }) {
   return <div className="ah-bg-tasks" role="status" aria-live="polite">
     {job?.status === 'running' && !state.visible && <button type="button" className="ah-bg-task" onClick={() => workspace.apps.agents()} title={t('打开智能体管理', 'Open agent management')}>
       <RefreshCw size={14} className="ah-rotating"/>
-      <span className="ah-bg-task-text">{t('后台' + (job.action === 'update' ? '更新 ' : '安装 '), 'Background ' + (job.action === 'update' ? 'update: ' : 'install: ')) + name}{(job.message && !/^正在(更新|安装|后台)/.test(job.message)) ? ' · ' + job.message : ''}</span>
+      <span className="ah-bg-task-text">{t('后台' + (job.action === 'update' ? '更新 ' : '安装 '), 'Background ' + (job.action === 'update' ? 'update: ' : 'install: ')) + name}{(job.message && !/^正在(更新|安装|后台)/.test(job.message) && !/^(Updating|Installing|Background)/.test(localizeMessage(job.message))) ? ' · ' + localizeMessage(job.message) : ''}</span>
       <span className="ah-bg-progress">{percent != null ? percent + '%' : t('运行中', 'running')}</span>
     </button>}
     {toast && <div className="ah-bg-toast" data-error={toast.error || undefined} role={toast.error ? 'alert' : 'status'}>

@@ -1,12 +1,13 @@
+import { localizeMessage, tr } from './i18n.js'
 export async function api(method, args = {}, options = {}) {
   const response = await fetch('/dsh-uat/api', {
     method: 'POST', credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method, args }), ...options,
   })
-  if (!response.ok) throw new Error('请求失败（HTTP ' + response.status + '）')
+  if (!response.ok) throw new Error(tr('请求失败（HTTP ' + response.status + '）', 'Request failed (HTTP ' + response.status + ')'))
   const data = await response.json()
-  if (!data?.ok) throw new Error(data?.error || '终端服务不可用')
+  if (!data?.ok) throw new Error(localizeMessage(data?.error || tr('终端服务不可用', 'Terminal service unavailable')))
   return data.result
 }
 
@@ -35,7 +36,7 @@ export function connect(spec, output, status) {
   function finish(code, error) {
     if (done) return
     if (error) return fail(new Error(error))
-    status('exited', code == null ? '进程已结束' : '进程已退出，退出码 ' + code)
+    status('exited', code == null ? tr('进程已结束', 'Process ended') : tr('进程已退出，退出码 ' + code, 'Process exited with code ' + code))
     close()
   }
   async function flush() {
@@ -56,7 +57,7 @@ export function connect(spec, output, status) {
     finally { writing = false }
   }
   function receive(data, next, truncated) {
-    if (truncated) output('\r\n[连接中断期间的部分输出已超出缓冲区]\r\n')
+    if (truncated) output('\r\n' + tr('[连接中断期间的部分输出已超出缓冲区]', '[Some output during the disconnect exceeded the buffer]') + '\r\n')
     if (data) output(data)
     offset = next ?? offset + (data?.length || 0)
   }
@@ -79,8 +80,8 @@ export function connect(spec, output, status) {
         failures = 0
       } catch (err) {
         if (done) return
-        if (++failures > 3 || /unknown terminal|终端已关闭/i.test(err.message)) return fail(err)
-        status('reconnecting', '正在重新连接')
+        if (++failures > 3 || /unknown terminal|终端已关闭|Terminal closed/i.test(err.message)) return fail(err)
+        status('reconnecting', tr('正在重新连接', 'Reconnecting'))
       }
       const delay = failures ? 400 * failures : longPoll ? 0 : 65
       if (delay) await new Promise(resolve => setTimeout(resolve, delay))

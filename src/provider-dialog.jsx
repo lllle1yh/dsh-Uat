@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Check, Copy, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, Search, Star, Trash2, Wallet, X } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
+import { localizeMessage } from './i18n.js'
 
 const preset = {
   codex: { name: 'OpenAI', endpoint: 'https://api.openai.com/v1' },
@@ -55,6 +56,9 @@ const presetOptions = {
     { id: 'local', name: '本地网关', endpoint: 'http://127.0.0.1:8080/v1', auth: 'bearer' },
   ],
 }
+const presetName = (item, en) => item.id === 'custom' ? (en ? 'Custom' : item.name)
+  : item.id === 'local' ? (en ? 'Local gateway' : item.name)
+  : item.id === 'zhipu' ? (en ? 'Zhipu GLM' : item.name) : item.name
 const protocolOptions = ['openai-chat', 'openai-responses', 'anthropic']
 const defaultProtocol = agent => agent === 'claude' ? 'anthropic' : agent === 'codex' ? 'openai-responses' : 'openai-chat'
 const protocolLabels = {
@@ -148,7 +152,7 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
       setValues({ ...values, name: '', endpoint: '', model: '', auth: values.auth || 'bearer', protocol: values.protocol || defaultProtocol(agent) })
       return
     }
-    setValues({ ...values, name: item.name, endpoint: item.endpoint, model: '', auth: item.auth || 'bearer', protocol: defaultProtocol(agent) })
+    setValues({ ...values, name: presetName(item, en), endpoint: item.endpoint, model: '', auth: item.auth || 'bearer', protocol: defaultProtocol(agent) })
   }
   function updateEndpoint(endpoint) {
     setValues({ ...values, endpoint })
@@ -170,7 +174,7 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
       const missing = values.model && list.length && !list.includes(values.model)
       setFetchNote({ text: t('连接成功，获取到 ' + list.length + ' 个模型', 'Connected, fetched ' + list.length + ' models') + (missing ? t('（当前填写的模型不在列表中）', ' (current model is not in the list)') : '') })
     } catch (error) {
-      setFetchNote({ text: /unknown method/i.test(error?.message || '') ? t('宿主尚未更新，请刷新或重启 DSH 后重试', 'Host is outdated, refresh or restart DSH') : String(error?.message || error), error: true })
+      setFetchNote({ text: /unknown method/i.test(error?.message || '') ? t('宿主尚未更新，请刷新或重启 DSH 后重试', 'Host is outdated, refresh or restart DSH') : localizeMessage(String(error?.message || error)), error: true })
     } finally {
       setFetching(false)
     }
@@ -185,7 +189,7 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
       <span className="ah-provider-caption">{t('模板', 'Template')}</span>
       {presetOptions[agent].map(item =>
         <button type="button" key={item.id} aria-pressed={template === item.id} disabled={pending}
-          onClick={() => applyTemplate(item.id)}>{item.id === 'custom' ? t('自定义', 'Custom') : item.id === 'local' ? t('本地网关', 'Local gateway') : item.name}</button>)}
+          onClick={() => applyTemplate(item.id)}>{presetName(item, en)}</button>)}
     </div>}
     {draft.copy && <p>{t('已复制非敏感配置，请填写新密钥。', 'Copied non-sensitive fields; enter a new API key.')}</p>}
     <label>{t('名称', 'Name')}<input autoFocus required maxLength={64} {...field('name')} placeholder={t('例如：工作账号', 'e.g. Work account')}/></label>
@@ -203,8 +207,8 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
           <input required pattern={modelPattern} list={listId} {...field('model')} placeholder={t('填写或获取模型 ID', 'Enter or fetch a model ID')}/>
           <button type="button" className={'ah-provider-fetch' + (fetching ? ' ah-refreshing' : '')}
             disabled={fetching || pending || !values.endpoint?.trim()} onClick={fetchModels}
-            title="使用当前接口地址和密钥获取模型列表">
-            <RefreshCw size={13}/>{fetching ? '获取中…' : '获取模型'}
+            title={t('使用当前接口地址和密钥获取模型列表', 'Fetch models using the current endpoint and key')}>
+            <RefreshCw size={13}/>{fetching ? t('获取中…', 'Fetching…') : t('获取模型', 'Fetch models')}
           </button>
         </span>
       </label>
@@ -221,11 +225,11 @@ function Editor({ workspace, agent, draft, pending, onSave, onCancel, lang }) {
       <div className="ah-model-chips">
         {favoriteModels.map(id => <span className="ah-model-chip" key={'fav-' + id} data-favorite="true" data-selected={values.model === id || undefined}>
           <button type="button" onClick={() => setValues(current => ({ ...current, model: id }))}>{id}</button>
-          <button type="button" className="ah-model-star" aria-pressed="true" aria-label={'取消收藏 ' + id} onClick={() => toggleModelStar(id)}><Star size={11} fill="currentColor"/></button>
+          <button type="button" className="ah-model-star" aria-pressed="true" aria-label={t('取消收藏 ', 'Unstar ') + id} onClick={() => toggleModelStar(id)}><Star size={11} fill="currentColor"/></button>
         </span>)}
         {models.filter(id => !favoriteModels.includes(id)).slice(0, 120).map(id => <span className="ah-model-chip" key={id} data-selected={values.model === id || undefined}>
           <button type="button" onClick={() => setValues(current => ({ ...current, model: id }))}>{id}</button>
-          <button type="button" className="ah-model-star" aria-pressed="false" aria-label={'收藏 ' + id} onClick={() => toggleModelStar(id)}><Star size={11}/></button>
+          <button type="button" className="ah-model-star" aria-pressed="false" aria-label={t('收藏 ', 'Star ') + id} onClick={() => toggleModelStar(id)}><Star size={11}/></button>
         </span>)}
       </div>
     </div>}
@@ -297,7 +301,7 @@ function Manager({ workspace, agent }) {
         const best = (probed?.items || []).filter(item => item.ok && item.id !== row.id).sort((a, b) => a.latencyMs - b.latencyMs)[0]
         if (best) recommend = { id: best.id, name: best.name, latencyMs: best.latencyMs }
       } catch { /* probe unavailable */ }
-      setModelNote({ id: row.id, text: /unknown method/i.test(err?.message || '') ? t('宿主尚未更新，请刷新或重启 DSH 后重试', 'Host is outdated, refresh or restart DSH') : String(err?.message || err), error: true, recommend })
+      setModelNote({ id: row.id, text: /unknown method/i.test(err?.message || '') ? t('宿主尚未更新，请刷新或重启 DSH 后重试', 'Host is outdated, refresh or restart DSH') : localizeMessage(String(err?.message || err)), error: true, recommend })
     } finally {
       setCheckingId('')
     }
@@ -309,10 +313,10 @@ function Manager({ workspace, agent }) {
       const result = await workspace.providerBalance({ agent, id: row.id })
       const text = result?.supported
         ? new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(result.balance) + ' ' + (result.currency || '') + (result.detail ? ' · ' + result.detail : '')
-        : (result?.message || '该服务商不支持余额查询')
+        : (localizeMessage(result?.message) || t('该服务商不支持余额查询', 'Balance query not supported for this provider'))
       setBalanceNotes(current => ({ ...current, [row.id]: { text, supported: result?.supported } }))
     } catch (err) {
-      setBalanceNotes(current => ({ ...current, [row.id]: { text: String(err?.message || err), error: true } }))
+      setBalanceNotes(current => ({ ...current, [row.id]: { text: localizeMessage(String(err?.message || err)), error: true } }))
     }
   }
   function toggleStar(id) {
@@ -327,7 +331,7 @@ function Manager({ workspace, agent }) {
     setPending(true)
     setError('')
     try { await action() }
-    catch (err) { setError(/unknown method/i.test(err.message) ? t('请刷新服务商模块后重试。', 'Refresh the provider module and try again.') : err.message) }
+    catch (err) { setError(/unknown method/i.test(err.message) ? t('请刷新服务商模块后重试。', 'Refresh the provider module and try again.') : localizeMessage(err.message)) }
     finally { setPending(false) }
   }
   function choose(row) {
@@ -435,7 +439,7 @@ function Manager({ workspace, agent }) {
       <div className="ah-provider-notes">
         <span className="ah-provider-caption">{t('默认选择用于之后新建和续聊的 ' + labels[agent] + ' 终端。', 'The default profile is used for new and resumed ' + labels[agent] + ' terminals.')}</span>
       </div>
-      {state.profileError && <p role="alert">{state.profileError}</p>}
+      {state.profileError && <p role="alert">{localizeMessage(state.profileError)}</p>}
     </>}
     {error && <p className="ah-provider-error" role="alert">{error}</p>}
   </dialog>

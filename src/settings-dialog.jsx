@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Activity, Bug, Check, Database, Download, Info, Languages, Lightbulb, Pencil, Play, Plus, RefreshCw, Settings, ShieldAlert, Star, Terminal, Trash2, TrendingUp, Upload, X } from 'lucide-react'
 import { Brand, labels } from './brand.jsx'
+import { localizeMessage } from './i18n.js'
 
 const agentOrder = ['claude', 'codex', 'opencode', 'kimi', 'zcode', 'pi', 'qwen', 'copilot', 'amp']
 const launchTemplates = {
@@ -161,13 +162,13 @@ function ProvidersTab({ workspace, state, t }) {
   async function loadNative() {
     setNative(current => ({ ...current, loading: true }))
     try { const result = await workspace.nativeAuth(); setNative({ loading: false, items: result.items || [] }) }
-    catch (error) { setNative({ loading: false, items: [], error: String(error?.message || error) }) }
+    catch (error) { setNative({ loading: false, items: [], error: localizeMessage(String(error?.message || error)) }) }
   }
   useEffect(() => { void loadNative() }, [])
   async function runProbe() {
     setProbing(true); setProbe(null)
     try { setProbe(await workspace.providerProbe(probeAgent ? { agent: probeAgent } : {})) }
-    catch (error) { setProbe({ items: [], error: String(error?.message || error) }) }
+    catch (error) { setProbe({ items: [], error: localizeMessage(String(error?.message || error)) }) }
     finally { setProbing(false) }
   }
   async function checkBalance(row) {
@@ -175,10 +176,10 @@ function ProvidersTab({ workspace, state, t }) {
     try {
       const result = await workspace.providerBalance({ agent: row.agent, id: row.id })
       const text = result.supported ? new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(result.balance) + ' ' + (result.currency || '')
-        : (result.message || t('该服务商不支持余额查询', 'Balance query not supported'))
+        : (localizeMessage(result.message) || t('该服务商不支持余额查询', 'Balance query not supported'))
       setBalances(current => ({ ...current, [row.id]: { text, supported: result.supported } }))
     } catch (error) {
-      setBalances(current => ({ ...current, [row.id]: { error: String(error?.message || error) } }))
+      setBalances(current => ({ ...current, [row.id]: { error: localizeMessage(String(error?.message || error)) } }))
     }
   }
   const balanceProfiles = state.profiles.filter(row => row.available)
@@ -198,8 +199,8 @@ function ProvidersTab({ workspace, state, t }) {
         {native.items.map(item => <div className="ah-native-card" key={item.agent} data-on={item.loggedIn || undefined}>
           <Brand agent={item.agent} size={24}/>
           <div><strong>{labels[item.agent] || item.agent}</strong>
-            <small>{item.loggedIn ? t('已检测到原生登录', 'Native login detected') : t('未检测到原生登录凭据', 'No native credentials detected')}</small>
-            <small>{[item.source, item.plan].filter(Boolean).join(' · ') || (native.loading ? t('检测中…', 'Checking…') : '')}</small>
+            <small>{localizeMessage(item.detail) || (item.loggedIn ? t('已检测到原生登录', 'Native login detected') : t('未检测到原生登录凭据', 'No native credentials detected'))}</small>
+            <small>{[localizeMessage(item.source), item.plan].filter(Boolean).join(' · ') || (native.loading ? t('检测中…', 'Checking…') : '')}</small>
           </div>
           <em data-on={item.loggedIn || undefined}>{item.loggedIn ? t('已登录', 'Logged in') : t('未登录', 'Not logged in')}</em>
         </div>)}
@@ -230,7 +231,7 @@ function ProvidersTab({ workspace, state, t }) {
           </div>}
           {rows.map(row => <div className="ah-probe-row" key={row.id} data-ok={row.ok || undefined}>
             <span className="ah-cut">{row.name}{row.id === state.choices[agent] ? ' · ' + t('当前默认', 'active') : ''}<small className="ah-probe-source">{row.local ? t('本地配置', 'Local') : 'CC Switch'}</small></span>
-            <em>{row.ok ? (row.latencyMs + ' ms · ' + row.models + t(' 个模型', ' models') + (row.cached ? ' · ' + t('缓存', 'cached') : '')) : row.error}</em>
+            <em>{row.ok ? (row.latencyMs + ' ms · ' + row.models + t(' 个模型', ' models') + (row.cached ? ' · ' + t('缓存', 'cached') : '')) : localizeMessage(row.error)}</em>
           </div>)}
         </div>
       })}
@@ -286,7 +287,7 @@ function DataTab({ workspace, t }) {
       const config = await workspace.exportConfig()
       downloadText('dsh-uat-config.json', JSON.stringify(config, null, 2))
       setNote({ text: t('已导出配置（默认不包含 API Key 等密钥）。', 'Configuration exported (API keys and secrets are excluded).') })
-    } catch (error) { setNote({ text: String(error?.message || error), error: true }) }
+    } catch (error) { setNote({ text: localizeMessage(String(error?.message || error)), error: true }) }
     finally { setBusy(false) }
   }
   async function importConfig(event) {
@@ -298,7 +299,7 @@ function DataTab({ workspace, t }) {
       const parsed = JSON.parse(await file.text())
       const result = await workspace.importConfig(parsed)
       setNote({ text: t('已导入 ' + result.applied + ' 项设置，' + result.imported + ' 个服务商配置（导入的服务商需重新填写 API Key）。', 'Imported ' + result.applied + ' settings and ' + result.imported + ' provider profiles (re-enter API keys for imported providers).') })
-    } catch (error) { setNote({ text: String(error?.message || error), error: true }) }
+    } catch (error) { setNote({ text: localizeMessage(String(error?.message || error)), error: true }) }
     finally { setBusy(false) }
   }
   return <div className="ah-settings-pane">
@@ -323,7 +324,7 @@ function UsageTab({ workspace, t }) {
   async function load(refresh = false) {
     setBusy(true); setError('')
     try { setData(await workspace.usageStats({ days, refresh })) }
-    catch (err) { setError(/unknown method/i.test(err?.message || '') ? t('宿主尚未更新，请重启 DSH 后重试', 'Host is outdated, restart DSH and retry') : String(err?.message || err)) }
+    catch (err) { setError(/unknown method/i.test(err?.message || '') ? t('宿主尚未更新，请重启 DSH 后重试', 'Host is outdated, restart DSH and retry') : localizeMessage(String(err?.message || err))) }
     finally { setBusy(false) }
   }
   useEffect(() => { void load(false) }, [days])
@@ -373,7 +374,7 @@ function AboutTab({ workspace, t }) {
     try {
       const result = await workspace.checkPluginUpdate(force)
       setInfo(result || workspace.snapshot().pluginUpdateInfo || { error: t('检查更新失败', 'Update check failed') })
-    } catch (error) { setInfo({ error: String(error?.message || error) }) }
+    } catch (error) { setInfo({ error: localizeMessage(String(error?.message || error)) }) }
     finally { setBusy(false) }
   }
   useEffect(() => { void check(true) }, [])
@@ -390,7 +391,7 @@ function AboutTab({ workspace, t }) {
         {info?.updateAvailable && <b className="ah-danger-badge">{t('发现新版本 v', 'Update available v')}{info.latest}</b>}
         <button type="button" className="ah-link" disabled={busy} onClick={() => void check(true)}><RefreshCw size={13} className={busy ? 'ah-rotating' : ''}/>{t('检查更新', 'Check for updates')}</button>
       </div>
-      {info?.error && <p role="status">{info.error}</p>}
+      {info?.error && <p role="status">{localizeMessage(info.error)}</p>}
       {info?.updateAvailable && <div className="ah-plugin-banner"><span>{t('发现新版本：v', 'New version: v')}{info.current} → <strong>v{info.latest}</strong></span>
         <code>{command}</code>
         <button type="button" className="ah-link" onClick={() => { try { void navigator.clipboard?.writeText(command).then(() => setCopied(true)).catch(() => {}) } catch { /* ignore */ } }}>{copied ? t('已复制', 'Copied') : t('复制命令', 'Copy command')}</button>
