@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Palette } from 'lucide-react'
 import { ANSI_KEYS, ANSI_LABELS, ANSI_LABELS_EN, customThemeFrom, normalizeTheme, themeLabel, themePresets } from './terminal-theme.js'
 import { currentLanguage, tr } from './i18n.js'
@@ -16,12 +16,37 @@ function Swatch({ background, color }) {
 
 export function TerminalThemePicker({ workspace, preference }) {
   const [open, setOpen] = useState(false)
+  const [menuStyle, setMenuStyle] = useState(null)
   const root = useRef(null)
   const pref = normalizeTheme(preference)
   const en = (workspace.snapshot?.().language || currentLanguage()) === 'en'
   const t = (zh, text) => en ? text : zh
   const ansiLabels = en ? ANSI_LABELS_EN : ANSI_LABELS
   const custom = pref.preset === 'custom' ? pref.custom : null
+  useLayoutEffect(() => {
+    if (!open) { setMenuStyle(null); return }
+    const place = () => {
+      const rect = root.current?.getBoundingClientRect()
+      if (!rect) return
+      const margin = 8
+      const width = Math.min(272, window.innerWidth - margin * 2)
+      const right = Math.max(margin, Math.min(window.innerWidth - rect.right, window.innerWidth - width - margin))
+      setMenuStyle({
+        position: 'fixed',
+        right: right + 'px',
+        bottom: Math.max(margin, window.innerHeight - rect.top + 8) + 'px',
+        width: width + 'px',
+        maxHeight: Math.max(140, rect.top - 16) + 'px',
+      })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
   useEffect(() => {
     if (!open) return
     const outside = event => { if (!root.current?.contains(event.target)) setOpen(false) }
@@ -51,7 +76,7 @@ export function TerminalThemePicker({ workspace, preference }) {
       title={t('终端配色主题', 'Terminal color theme')} aria-label={t('终端配色主题：', 'Terminal color theme: ') + themeLabel(pref)} onClick={() => setOpen(!open)}>
       <Palette size={13}/><span className="ah-cut">{themeLabel(pref)}</span><ChevronDown size={11}/>
     </button>
-    {open && <div className="ah-theme-menu" role="dialog" aria-label={t('终端配色主题', 'Terminal color theme')}>
+    {open && menuStyle && <div className="ah-theme-menu" role="dialog" aria-label={t('终端配色主题', 'Terminal color theme')} style={menuStyle}>
       <div className="ah-theme-presets">
         {themePresets.map(preset => {
           const colors = preset.colors
