@@ -8,7 +8,7 @@ dsh-Uat 是 DeepSeek Harness（DSH）的插件，把本机 CLI 智能体接入�
 
 ## 智能体与会话
 
-- 内置支持：Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code、GitHub Copilot CLI、Amp；也支持添加自定义命令。
+- 内置支持：Claude Code、Codex、OpenCode、Kimi Code、ZCode、Pi、Qwen Code、GitHub Copilot CLI、Amp、Doubao CLI；也支持添加自定义命令。
 - 启动时按 PATH（含插件托管目录和 Windows 注册表最新 Path）检测已安装的 CLI，可在「管理智能体」中安装、更新、检查版本、添加自定义命令。
 - 历史会话读取：
   - Claude Code：`~/.claude/projects`

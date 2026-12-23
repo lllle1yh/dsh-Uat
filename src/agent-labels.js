@@ -9,6 +9,7 @@ export const labels = {
   qwen: 'Qwen Code',
   copilot: 'GitHub Copilot CLI',
   amp: 'Amp',
+  doubao: 'Doubao',
 }
 
 /** Merge labels reported by the host (includes user-defined agents). */

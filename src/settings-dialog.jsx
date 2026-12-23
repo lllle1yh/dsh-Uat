@@ -3,7 +3,7 @@ import { Activity, Bug, Check, Database, Download, Info, Languages, Lightbulb, P
 import { Brand, labels } from './brand.jsx'
 import { localizeMessage } from './i18n.js'
 
-const agentOrder = ['claude', 'codex', 'opencode', 'kimi', 'zcode', 'pi', 'qwen', 'copilot', 'amp']
+const agentOrder = ['claude', 'codex', 'opencode', 'kimi', 'zcode', 'pi', 'qwen', 'copilot', 'amp', 'doubao']
 const launchTemplates = {
   claude: [
     { name: '计划模式', en: 'Plan mode', args: '--permission-mode plan', env: '', dangerous: false },

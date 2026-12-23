@@ -54,6 +54,11 @@ export const builtinAgents = Object.freeze([
     homepage: 'https://ampcode.com', sessions: 'amp',
     resume: ['threads', 'continue', '{id}'], fork: ['threads', 'fork', '{id}'],
   },
+  {
+    id: 'doubao', label: 'Doubao', command: 'doubao', npm: '@bytedance/doubao-cli',
+    homepage: 'https://www.npmjs.com/package/@bytedance/doubao-cli', sessions: null,
+    resume: ['--resume', '{id}'],
+  },
 ])
 
 const builtinIds = new Set(builtinAgents.map((agent) => agent.id))

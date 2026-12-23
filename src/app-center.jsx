@@ -199,4 +199,4 @@ export function AppBackgroundTasks({ workspace }) {
   </div>
 }
 
-const labelsMap = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', kimi: 'Kimi Code', zcode: 'ZCode', pi: 'Pi', qwen: 'Qwen Code', copilot: 'GitHub Copilot CLI', amp: 'Amp' }
+const labelsMap = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', kimi: 'Kimi Code', zcode: 'ZCode', pi: 'Pi', qwen: 'Qwen Code', copilot: 'GitHub Copilot CLI', amp: 'Amp', doubao: 'Doubao' }

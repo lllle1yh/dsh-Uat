@@ -342,11 +342,13 @@ test('custom agents are detected, launched with tokens and removed; built-in cat
   const listed = await call('agents')
   assert.equal(listed.agentApi, 1)
   const ids = listed.agents.map(agent => agent.id)
-  for (const id of ['claude', 'codex', 'opencode', 'kimi', 'zcode', 'pi', 'qwen', 'copilot', 'amp']) {
+  for (const id of ['claude', 'codex', 'opencode', 'kimi', 'zcode', 'pi', 'qwen', 'copilot', 'amp', 'doubao']) {
     assert.ok(ids.includes(id), id)
   }
   assert.equal(listed.agents.find(agent => agent.id === 'opencode').sessions, true)
   assert.equal(listed.agents.find(agent => agent.id === 'codex').installable, true)
+  assert.equal(listed.agents.find(agent => agent.id === 'doubao').installable, true)
+  assert.equal(listed.agents.find(agent => agent.id === 'doubao').sessions, false)
   await assert.rejects(call('saveAgent', { label: 'Bad', command: 'node & calc' }), /命令/)
   await assert.rejects(call('saveAgent', { label: 'No Id', command: 'node', resume: '--resume' }), /占位符/)
   const saved = await call('saveAgent', { label: 'My Agent', command: 'node', args: ['--version'], resume: ['--resume', '{id}'] })

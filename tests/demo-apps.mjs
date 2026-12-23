@@ -10,8 +10,9 @@ export function demoApps() {
     ['qwen', 'Qwen Code', 'cli', ''],
     ['copilot', 'GitHub Copilot CLI', 'cli', ''],
     ['amp', 'Amp', 'cli', ''],
+    ['doubao', 'Doubao CLI', 'cli', ''],
     ['codex-desktop', 'Codex 桌面端', 'desktop', '26.12.1'],
-    ['doubao', '豆包电脑版', 'desktop', ''],
+    ['doubao-desktop', '豆包电脑版', 'desktop', ''],
     ['cc-switch', 'CC Switch', 'desktop', '3.14.1'],
   ].map(([id,name,kind,version]) => ({
     id, name, kind, installed: !!version, version, source: '预览数据',

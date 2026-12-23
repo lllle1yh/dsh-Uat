@@ -89,6 +89,7 @@
 | Qwen Code | 支持 | `~/.qwen/projects/*/chats/*.jsonl` | `--resume` |
 | GitHub Copilot CLI | 支持 | `~/.copilot/session-state/*/events.jsonl` | `--resume=<id>` |
 | Amp | 支持 | 旧版本地缓存 `~/.local/share/amp/threads/*.json` | `amp threads continue <id>`，支持分叉 |
+| Doubao CLI | 支持 | 暂未接入 | `--resume` |
 | 自定义智能体 | 需本机可执行 | 暂未接入 | 可配置带 `{id}` 的续聊参数模板 |
 
 > 智能体自身负责登录、模型、工具调用与审批。能检测到命令不代表已经登录。OpenCode 在设置 `XDG_DATA_HOME` 时以该变量为准。

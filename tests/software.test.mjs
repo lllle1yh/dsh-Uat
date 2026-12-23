@@ -23,18 +23,21 @@ test('Windows inventory separates same-name CLI and desktop, checks versions, to
     npm, winget,
     codex: { prefix: 'D:\\bin', path: 'D:\\bin\\codex.cmd', version: '0.9.0' },
     'codex-desktop': { path: 'C:\\Store\\ChatGPT.exe', version: '26.1.0.0' },
-    doubao: { path: 'D:\\豆包\\Doubao.exe', version: '2.3.0' },
+    'doubao-desktop': { path: 'D:\\豆包\\Doubao.exe', version: '2.3.0' },
   }, { run: async (command, args) => {
     if (command === npm[0]) return '"0.10.0"'
     if (args.includes('ByteDance.Doubao')) return 'Version\n--------\n2.12.0\n2.8.0'
     throw new Error('offline')
   } })
   const items = (await manager.list({ checkUpdates: true })).items
-  assert.equal(items.length, 12)
+  assert.equal(items.length, 13)
   const byId = Object.fromEntries(items.map(i => [i.id, i]))
   assert.ok(byId.codex.updateAvailable && !byId.codex.canOpen)
-  assert.equal(byId.doubao.latest, '2.12.0')
-  assert.ok(byId.doubao.canOpen && byId.doubao.updateAvailable)
+  assert.equal(byId['doubao-desktop'].latest, '2.12.0')
+  assert.ok(byId['doubao-desktop'].canOpen && byId['doubao-desktop'].updateAvailable)
+  assert.equal(byId.doubao.canOpen, false)
+  assert.equal(byId.doubao.canInstall, true)
+  assert.equal(byId.doubao.kind, 'cli')
   assert.equal(byId['codex-desktop'].latest, null)
   assert.equal(byId['codex-desktop'].source, 'Microsoft Store')
   assert.match(byId['cc-switch'].reason, /版本检查失败/)
@@ -84,9 +87,9 @@ test('npm installation preserves exact path arguments, validates result and save
   assert.equal(manager.status(), null)
   assert.throws(() => manager.start({ id: 'arbitrary', action: 'install' }), /不支持/)
   assert.throws(() => manager.start({ id: 'codex', action: 'install', location: '..\\invalid' }), /绝对目录/)
-  assert.throws(() => manager.start({ id: 'doubao', action: 'install', location }), /目录/)
+  assert.throws(() => manager.start({ id: 'doubao-desktop', action: 'install', location }), /目录/)
   assert.equal(manager.start({ id: 'codex', action: 'install', location }).status, 'running')
-  assert.throws(() => manager.start({ id: 'doubao', action: 'install' }), /等待/)
+  assert.throws(() => manager.start({ id: 'doubao-desktop', action: 'install' }), /等待/)
   assert.equal((await settle(manager)).status, 'success')
   assert.deepEqual(saved, ['codex', location])
 })
@@ -100,11 +103,11 @@ test('WinGet uses exact identities, never treats exit alone as proof, and refuse
   manager.start({ id: 'codex-desktop', action: 'install' })
   assert.equal((await settle(manager)).status, 'error')
   assert.deepEqual(requests[0].slice(0, 7), [winget, 'install', '--id', '9PLM9XGG6VKS', '--exact', '--source', 'msstore'])
-  host.doubao = { version: '2.0.1', path: 'D:\\apps\\Doubao.exe' }
-  manager.start({ id: 'doubao', action: 'update' })
+  host['doubao-desktop'] = { version: '2.0.1', path: 'D:\\apps\\Doubao.exe' }
+  manager.start({ id: 'doubao-desktop', action: 'update' })
   assert.match((await settle(manager)).message, /未检测到版本变化/)
   assert.ok(requests[1].includes('ByteDance.Doubao'))
-  assert.throws(() => manager.start({ id: 'doubao', action: 'open' }), /不支持/)
+  assert.throws(() => manager.start({ id: 'doubao-desktop', action: 'open' }), /不支持/)
 })
 
 test('software manager aborts active tasks and closes once; missing managers offer only official links', async t => {
@@ -118,7 +121,7 @@ test('software manager aborts active tasks and closes once; missing managers off
   manager.start({ id: 'cc-switch', action: 'install' })
   await tick()
   assert.equal((await manager.cancel()).status, 'cancelled')
-  manager.start({ id: 'doubao', action: 'install' })
+  manager.start({ id: 'doubao-desktop', action: 'install' })
   await manager.dispose()
   assert.equal(manager.status().status, 'cancelled')
   assert.throws(() => manager.start({ id: 'claude', action: 'install' }), /关闭/)

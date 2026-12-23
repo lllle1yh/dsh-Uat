@@ -12,7 +12,7 @@ export const software = [
   })),
   { id: 'codex-desktop', name: 'Codex 桌面端', winget: '9PLM9XGG6VKS', source: 'msstore',
     officialUrl: 'https://apps.microsoft.com/detail/9plm9xgg6vks' },
-  { id: 'doubao', name: '豆包电脑版', winget: 'ByteDance.Doubao', officialUrl: 'https://www.doubao.com/download' },
+  { id: 'doubao-desktop', name: '豆包电脑版', winget: 'ByteDance.Doubao', officialUrl: 'https://www.doubao.com/download' },
   { id: 'cc-switch', name: 'CC Switch', winget: 'farion1231.CC-Switch',
     officialUrl: 'https://github.com/farion1231/cc-switch/releases' },
 ]
@@ -156,7 +156,7 @@ $roots = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
   'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
 foreach ($row in Get-ItemProperty -Path $roots -ErrorAction SilentlyContinue) {
   if ($row.DisplayName -match '^CC[- ]?Switch$') { $id = 'cc-switch'; $binary = 'cc-switch.exe' }
-  elseif ($row.DisplayName -match '^(豆包|Doubao)(电脑版)?$') { $id = 'doubao'; $binary = 'Doubao.exe' }
+  elseif ($row.DisplayName -match '^(豆包|Doubao)(电脑版)?$') { $id = 'doubao-desktop'; $binary = 'Doubao.exe' }
   else { continue }
   $icon = ([string]$row.DisplayIcon -replace ',\s*-?\d+$','').Trim('"')
   $iconDir = if ($icon) { [IO.Path]::GetDirectoryName($icon) }
